@@ -1,0 +1,15 @@
+name: 개발 작업
+description: 작업 범위와 완료 기준을 정합니다.
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 목표와 작업 범위
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 완료 기준 및 검증 방법
+    validations:
+      required: true
