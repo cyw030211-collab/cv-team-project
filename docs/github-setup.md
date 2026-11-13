@@ -10,7 +10,7 @@ Add people을 누르고 두 팀원의 GitHub 아이디를 검색해 초대하세
 ## 각자 개발 환경 시작
 
 VS Code와 Docker를 사용하는 경우 저장소를 clone한 뒤 Reopen in Container를 선택하세요.
-Docker 없이 진행하려면 Python 3.12와 uv를 설치하고 아래 명령을 실행하세요.
+Docker 없이 진행하려면 Python 3.14와 uv를 설치하고 아래 명령을 실행하세요.
 
 ```bash
 git clone https://github.com/cyw030211-collab/cv-team-project.git

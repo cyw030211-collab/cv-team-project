@@ -7,9 +7,10 @@ from pathlib import Path
 base_packages = Path(sys.base_prefix) / "Lib" / "site-packages"
 sys.path.insert(0, str(base_packages))
 
-import torch
-from ultralytics import YOLO
-from ultralytics.utils import ASSETS
+# These imports must follow the base-package path override above.
+import torch  # noqa: E402
+from ultralytics import YOLO  # noqa: E402
+from ultralytics.utils import ASSETS  # noqa: E402
 
 
 def main():
@@ -23,8 +24,12 @@ def main():
         raise RuntimeError("CUDA is unavailable in the base Python installation.")
     print(f"PyTorch {torch.__version__} | GPU: {torch.cuda.get_device_name(0)}")
     model = YOLO(args.model)
-    model.predict(source=args.source, device=0, save=True,
-                  project=str(Path(__file__).parent / "runs" / "detect"))
+    model.predict(
+        source=args.source,
+        device=0,
+        save=True,
+        project=str(Path(__file__).parent / "runs" / "detect"),
+    )
 
 
 if __name__ == "__main__":

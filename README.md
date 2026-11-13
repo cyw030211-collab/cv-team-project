@@ -1,6 +1,6 @@
 # Computer Vision Team Project
 
-3명이 함께 시작하는 Python 3.12 / PyTorch / torchvision / OpenCV 프로젝트입니다.
+3명이 함께 시작하는 Python 3.14 / PyTorch / torchvision / OpenCV 프로젝트입니다.
 기본 환경은 CPU이며 학습 데이터와 사전학습 가중치를 자동 다운로드하지 않습니다.
 
 ## 시작하기
