@@ -5,6 +5,8 @@
 
 ## 시작하기
 
+팀원 초대와 접속 방법은 [팀 시작 안내](docs/github-setup.md)를 참고하세요.
+
 각자 저장소를 clone하고 [uv](https://docs.astral.sh/uv/getting-started/installation/)를 설치한 후:
 
 ```bash
