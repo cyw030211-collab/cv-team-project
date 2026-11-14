@@ -1,0 +1,9 @@
+# 고정 카메라 영상에서 작은 사람의 움직임을 연결하는 ByteTrack 설정.
+tracker_type: bytetrack
+track_high_thresh: 0.25
+track_low_thresh: 0.1
+new_track_thresh: 0.25
+# 30fps 기준 약 2초 동안 사라진 추적 후보를 유지합니다.
+track_buffer: 60
+match_thresh: 0.8
+fuse_score: True

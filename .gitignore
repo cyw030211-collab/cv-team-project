@@ -17,3 +17,13 @@ outputs/
 *.pt
 *.pth
 *.onnx
+
+# Local tracking player environment and video artifacts
+.venv-tracking/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*_preview.jpg
+
