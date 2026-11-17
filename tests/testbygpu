@@ -1,0 +1,106 @@
+import os
+from pathlib import Path
+import cv2 as cv
+import torch
+from ultralytics import YOLO
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+VIDEO_PATH = PROJECT_ROOT / "data" / "test2.mp4"
+OUTPUT_PATH = "tracked_playground.mp4"
+
+# GPU 확인
+if not torch.cuda.is_available():
+    raise RuntimeError("CUDA GPU를 사용할 수 없습니다.")
+
+print("GPU:", torch.cuda.get_device_name(0))
+print(
+    "VRAM:",
+    round(torch.cuda.get_device_properties(0).total_memory / 1024**3, 2),
+    "GB"
+)
+
+# 사람 검출 모델
+model = YOLO("yolo26s.pt")
+
+# 원본 영상 정보
+cap = cv.VideoCapture(VIDEO_PATH)
+
+if not cap.isOpened():
+    raise RuntimeError("영상 파일을 열 수 없습니다.")
+
+fps = cap.get(cv.CAP_PROP_FPS) or 30
+width = int(cap.get(cv.CAP_PROP_FRAME_WIDTH))
+height = int(cap.get(cv.CAP_PROP_FRAME_HEIGHT))
+cap.release()
+
+fourcc = cv.VideoWriter_fourcc(*"mp4v")
+writer = cv.VideoWriter(
+    OUTPUT_PATH, fourcc, fps, (width, height)
+)
+
+if not writer.isOpened():
+    raise RuntimeError("출력 영상 저장 실패")
+
+results = model.track(
+    source=VIDEO_PATH,
+    tracker=str(PROJECT_ROOT / "tests" / "bytetrack_custom.yaml"),
+    device=0,
+    imgsz=960,
+    conf=0.10,
+    iou=0.70,
+    classes=[0],
+    batch=1,
+    quantize="fp16",
+    stream=True,
+    verbose=False,
+    vid_stride=1
+)
+
+try:
+    for result in results:
+        frame = result.orig_img.copy()
+        boxes = result.boxes
+
+        if boxes is not None and boxes.id is not None:
+            xyxy = boxes.xyxy.cpu().numpy()
+            ids = boxes.id.int().cpu().tolist()
+
+            for bbox, track_id in zip(xyxy, ids):
+                x1, y1, x2, y2 = map(int, bbox)
+
+                # 바운딩 박스
+                cv.rectangle(
+                    frame, (x1, y1), (x2, y2),
+                    (0, 255, 0), 2
+                )
+
+                # 사람 ID
+                cv.putText(
+                    frame, f"ID {track_id}",
+                    (x1, max(y1 - 8, 15)),
+                    cv.FONT_HERSHEY_SIMPLEX,
+                    0.6, (0, 255, 0), 2
+                )
+
+                # 발 위치
+                foot_x = (x1 + x2) // 2
+                foot_y = y2
+
+                cv.circle(
+                    frame, (foot_x, foot_y),
+                    5, (0, 0, 255), -1
+                )
+
+                # 나중에 이 위치에 Homography 적용
+                # pt = np.float32(
+                #     [[[foot_x, foot_y]]]
+                # )
+                # top_pt = cv.perspectiveTransform(pt, H)
+
+        writer.write(frame)
+
+finally:
+    writer.release()
+    cv.destroyAllWindows()
+
+print("영상 저장 완료:", OUTPUT_PATH)

@@ -17,3 +17,4 @@ outputs/
 *.pt
 *.pth
 *.onnx
+.venv-gpu/

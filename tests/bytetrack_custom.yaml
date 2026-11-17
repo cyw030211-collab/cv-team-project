@@ -1,0 +1,13 @@
+tracker_type: bytetrack
+
+# Confidence thresholds
+track_high_thresh: 0.25
+track_low_thresh: 0.10
+new_track_thresh: 0.25
+
+# Tracking persistence
+track_buffer: 60
+
+# Association
+match_thresh: 0.80
+fuse_score: True
