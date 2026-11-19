@@ -11,8 +11,12 @@ import numpy as np
 import roi_yolo_merge as pipeline
 import torch
 from roi_analysis import (
+    BALL_CLASS_ID,
+    DETECTION_COLUMNS,
+    PERSON_CLASS_ID,
     PersonTracker,
     RunMetrics,
+    detection_row,
     draw_detections,
     foot_inside,
     infer_region,
@@ -77,6 +81,7 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
     cap = cv.VideoCapture(str(video_path))
     writer = None
     metrics = RunMetrics()
+    ball_metrics = RunMetrics()
     tracker = PersonTracker(fps)
     device = 0 if pipeline.USE_CUDA else "cpu"
     csv_file = None
@@ -104,6 +109,7 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
                 imgsz,
                 pipeline.CONF,
                 device,
+                ball_confidence=pipeline.BALL_CONF,
             )
         sample_annotated = draw_detections(
             enlarged,
@@ -116,23 +122,7 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
         cap.set(cv.CAP_PROP_POS_FRAMES, args.start_frame)
         csv_file = (run_dir / "detections.csv").open("w", newline="", encoding="utf-8-sig")
         rows = csv.writer(csv_file)
-        rows.writerow(
-            [
-                "frame",
-                "time_sec",
-                "region",
-                "track_id",
-                "confidence",
-                "x1",
-                "y1",
-                "x2",
-                "y2",
-                "foot_x",
-                "foot_y",
-                "opencv_scale",
-                "yolo_imgsz",
-            ]
-        )
+        rows.writerow(DETECTION_COLUMNS)
         wall_started = time.perf_counter()
         for frame_index in range(args.start_frame, args.start_frame + args.frames):
             started = time.perf_counter()
@@ -140,35 +130,33 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
             if not ok:
                 raise RuntimeError(f"Unexpected end of {name} at frame {frame_index}")
             items, enlarged, timing = infer_region(
-                model, frame, name, origin, original_size, scale, imgsz, pipeline.CONF, device
+                model,
+                frame,
+                name,
+                origin,
+                original_size,
+                scale,
+                imgsz,
+                pipeline.CONF,
+                device,
+                ball_confidence=pipeline.BALL_CONF,
             )
             tracker.update(items, (original_size[1], original_size[0]))
             seconds = time.perf_counter() - started
+            people = [item for item in items if item["class_id"] == PERSON_CLASS_ID]
+            balls = [item for item in items if item["class_id"] == BALL_CLASS_ID]
             frame_labels = labels.get(str(frame_index))
             if frame_labels is not None:
                 frame_labels = [
-                    item for item in frame_labels if foot_inside(item["bbox"], origin[2])
+                    item
+                    for item in frame_labels
+                    if item.get("class_id", PERSON_CLASS_ID) == PERSON_CLASS_ID
+                    and foot_inside(item["bbox"], origin[2])
                 ]
-            metrics.add(frame_index, items, seconds, timing["inference_seconds"], frame_labels)
+            metrics.add(frame_index, people, seconds, timing["inference_seconds"], frame_labels)
+            ball_metrics.add(frame_index, balls, seconds, timing["inference_seconds"])
             for item in items:
-                x1, y1, x2, y2 = item["bbox"]
-                rows.writerow(
-                    [
-                        frame_index,
-                        frame_index / fps,
-                        name,
-                        item.get("track_id"),
-                        item["conf"],
-                        x1,
-                        y1,
-                        x2,
-                        y2,
-                        (x1 + x2) / 2,
-                        y2,
-                        scale,
-                        imgsz,
-                    ]
-                )
+                rows.writerow(detection_row(frame_index, fps, item, scale, imgsz))
             if args.save_videos:
                 annotated = draw_detections(
                     enlarged,
@@ -203,7 +191,10 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
         "opencv_scale": scale,
         "yolo_imgsz": imgsz,
         "sample_frame": args.sample_frame,
-        "sample_detections": len(sample_items),
+        "sample_detections": sum(item["class_id"] == PERSON_CLASS_ID for item in sample_items),
+        "sample_balls": sum(item["class_id"] == BALL_CLASS_ID for item in sample_items),
+        "mean_balls_per_frame": ball_metrics.summary()["mean_detections_per_frame"],
+        "ball_detected_frame_ratio": ball_metrics.summary()["detected_frame_ratio"],
         "start_frame": args.start_frame,
         "source_fps": fps,
         "end_to_end_fps": metrics.frames / (time.perf_counter() - wall_started),
@@ -217,7 +208,9 @@ def compare_one(model, name, scale, imgsz, origin, original_size, fps, args, lab
         flush=True,
     )
     return result, panel(
-        sample_annotated, f"OpenCV x{scale:g} | YOLO {imgsz} | boxes {len(sample_items)}"
+        sample_annotated,
+        f"OpenCV x{scale:g} | YOLO {imgsz} | "
+        f"P {result['sample_detections']} B {result['sample_balls']}",
     )
 
 
@@ -296,6 +289,8 @@ def main():
         "roi_config": str(pipeline.CONFIG_FILE),
         "coordinate_system": "original_video_pixels",
         "confidence": pipeline.CONF,
+        "ball_confidence": pipeline.BALL_CONF,
+        "metric_class": "person",
         "device": "cuda:0" if pipeline.USE_CUDA else "cpu",
         "torch_threads": args.threads,
         "torch_version": torch.__version__,
@@ -303,6 +298,7 @@ def main():
         "labels": str(args.labels) if args.labels else None,
         "saved_videos": args.save_videos,
         "notes": [
+            "Person metrics exclude sports balls; ball counts are reported separately.",
             "detected_frame_ratio is NOT recall; it only counts frames containing a detection.",
             "Adjacent IoU ID consistency and track gaps are unlabeled continuity proxies, "
             "not ground-truth ID switches.",

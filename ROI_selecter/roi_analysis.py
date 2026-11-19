@@ -8,6 +8,29 @@ from types import SimpleNamespace
 import cv2 as cv
 import numpy as np
 
+PERSON_CLASS_ID = 0
+BALL_CLASS_ID = 32
+CLASS_NAMES = {PERSON_CLASS_ID: "person", BALL_CLASS_ID: "sports ball"}
+DETECTION_COLUMNS = [
+    "frame",
+    "time_sec",
+    "region",
+    "class_id",
+    "class_name",
+    "track_id",
+    "confidence",
+    "x1",
+    "y1",
+    "x2",
+    "y2",
+    "center_x",
+    "center_y",
+    "foot_x",
+    "foot_y",
+    "opencv_scale",
+    "yolo_imgsz",
+]
+
 
 def validate_settings(scale, imgsz):
     if not isinstance(scale, (int, float)) or not math.isfinite(scale) or scale <= 0:
@@ -23,9 +46,82 @@ def foot_inside(box, polygons):
     )
 
 
-def infer_region(model, frame, name, origin, original_size, scale, imgsz, confidence, device):
+def object_inside(box, polygons, class_id):
+    if class_id == PERSON_CLASS_ID:
+        return foot_inside(box, polygons)
+    x1, y1, x2, y2 = box
+    center = (float((x1 + x2) / 2), float((y1 + y2) / 2))
+    return any(cv.pointPolygonTest(p, center, False) >= 0 for p in polygons)
+
+
+def detection_row(frame_index, fps, item, scale, imgsz):
+    x1, y1, x2, y2 = item["bbox"]
+    class_id = item.get("class_id", PERSON_CLASS_ID)
+    is_person = class_id == PERSON_CLASS_ID
+    return [
+        frame_index,
+        frame_index / fps,
+        item["region"],
+        class_id,
+        CLASS_NAMES[class_id],
+        item.get("track_id"),
+        item["conf"],
+        x1,
+        y1,
+        x2,
+        y2,
+        (x1 + x2) / 2,
+        (y1 + y2) / 2,
+        (x1 + x2) / 2 if is_person else None,
+        y2 if is_person else None,
+        scale,
+        imgsz,
+    ]
+
+
+def class_aware_nms(items, confidence_threshold=0.15, iou_threshold=0.5, ball_confidence=None):
+    groups = defaultdict(list)
+    for item in items:
+        groups[item.get("class_id", PERSON_CLASS_ID)].append(item)
+    kept = []
+    for class_id, candidates in groups.items():
+        threshold = (
+            ball_confidence
+            if class_id == BALL_CLASS_ID and ball_confidence is not None
+            else confidence_threshold
+        )
+        boxes, scores = [], []
+        for item in candidates:
+            x1, y1, x2, y2 = item["bbox"]
+            boxes.append([float(x1), float(y1), max(1.0, x2 - x1), max(1.0, y2 - y1)])
+            scores.append(float(item["conf"]))
+        indices = cv.dnn.NMSBoxes(boxes, scores, threshold, iou_threshold)
+        if indices is not None:
+            kept.extend(candidates[int(index)] for index in np.asarray(indices).reshape(-1))
+    return kept
+
+
+def infer_region(
+    model,
+    frame,
+    name,
+    origin,
+    original_size,
+    scale,
+    imgsz,
+    confidence,
+    device,
+    ball_confidence=None,
+):
     """YOLO returns source-image coordinates; undo OpenCV resize, then add crop origin."""
     validate_settings(scale, imgsz)
+    thresholds = {PERSON_CLASS_ID: confidence}
+    if ball_confidence is not None:
+        thresholds[BALL_CLASS_ID] = ball_confidence
+    if any(
+        not isinstance(value, (int, float)) or not 0 < value <= 1 for value in thresholds.values()
+    ):
+        raise ValueError("Detection confidence must be between 0 and 1")
     started = time.perf_counter()
     height, width = frame.shape[:2]
     target = (max(1, round(width * scale)), max(1, round(height * scale)))
@@ -40,8 +136,8 @@ def infer_region(model, frame, name, origin, original_size, scale, imgsz, confid
     prediction = model.predict(
         source=enlarged,
         imgsz=imgsz,
-        conf=confidence,
-        classes=[0],
+        conf=min(thresholds.values()),
+        classes=list(thresholds),
         device=device,
         verbose=False,
         **options,
@@ -55,7 +151,11 @@ def infer_region(model, frame, name, origin, original_size, scale, imgsz, confid
     if prediction.boxes is not None:
         boxes = prediction.boxes.xyxy.cpu().numpy()
         scores = prediction.boxes.conf.cpu().numpy()
-        for box, score in zip(boxes, scores, strict=True):
+        classes = prediction.boxes.cls.cpu().numpy().astype(int)
+        for box, score, class_id in zip(boxes, scores, classes, strict=True):
+            class_id = int(class_id)
+            if class_id not in thresholds or score < thresholds[class_id]:
+                continue
             x1, y1, x2, y2 = map(float, box)
             mapped = [
                 float(np.clip(x1 / sx + crop_x, 0, original_width - 1)),
@@ -63,9 +163,20 @@ def infer_region(model, frame, name, origin, original_size, scale, imgsz, confid
                 float(np.clip(x2 / sx + crop_x, 0, original_width - 1)),
                 float(np.clip(y2 / sy + crop_y, 0, original_height - 1)),
             ]
-            if mapped[2] > mapped[0] and mapped[3] > mapped[1] and foot_inside(mapped, polygons):
+            if (
+                mapped[2] > mapped[0]
+                and mapped[3] > mapped[1]
+                and object_inside(mapped, polygons, class_id)
+            ):
                 items.append(
-                    {"bbox": mapped, "conf": float(score), "region": name, "track_id": None}
+                    {
+                        "bbox": mapped,
+                        "conf": float(score),
+                        "region": name,
+                        "track_id": None,
+                        "class_id": class_id,
+                        "class_name": CLASS_NAMES[class_id],
+                    }
                 )
     return (
         items,
@@ -99,16 +210,25 @@ class PersonTracker:
     def update(self, items, original_shape, frame=None):
         from ultralytics.engine.results import Boxes
 
+        person_indices = [
+            index
+            for index, item in enumerate(items)
+            if item.get("class_id", PERSON_CLASS_ID) == PERSON_CLASS_ID
+        ]
         data = np.array(
-            [[*item["bbox"], item["conf"], 0] for item in items], dtype=np.float32
+            [
+                [*items[index]["bbox"], items[index]["conf"], PERSON_CLASS_ID]
+                for index in person_indices
+            ],
+            dtype=np.float32,
         ).reshape(-1, 6)
         tracks = self.tracker.update(Boxes(data, original_shape).cpu().numpy(), frame)
         for item in items:
             item["track_id"] = None
         for track in tracks:
             index = int(track[-1])
-            if 0 <= index < len(items):
-                items[index]["track_id"] = int(track[4])
+            if 0 <= index < len(person_indices):
+                items[person_indices[index]]["track_id"] = int(track[4])
         return items
 
 
@@ -232,11 +352,22 @@ def draw_detections(frame, items, colors, offset=(0, 0), scale=(1.0, 1.0)):
         x1, y1, x2, y2 = item["bbox"]
         x1, x2 = round((x1 - offset[0]) * scale[0]), round((x2 - offset[0]) * scale[0])
         y1, y2 = round((y1 - offset[1]) * scale[1]), round((y2 - offset[1]) * scale[1])
-        color = colors.get(item["region"], (0, 255, 255))
+        is_ball = item.get("class_id", PERSON_CLASS_ID) == BALL_CLASS_ID
+        color = (0, 255, 255) if is_ball else colors.get(item["region"], (0, 255, 255))
         cv.rectangle(image, (x1, y1), (x2, y2), color, 2)
-        cv.circle(image, ((x1 + x2) // 2, y2), 3, (0, 0, 255), -1)
+        if is_ball:
+            cv.circle(
+                image,
+                ((x1 + x2) // 2, (y1 + y2) // 2),
+                max(7, (max(x2 - x1, y2 - y1) // 2) + 3),
+                color,
+                2,
+            )
+        else:
+            cv.circle(image, ((x1 + x2) // 2, y2), 3, (0, 0, 255), -1)
         identity = f" ID {item['track_id']}" if item.get("track_id") is not None else ""
-        text = f"{item['region']}{identity} {item['conf']:.2f}"
+        label = "Ball " if is_ball else ""
+        text = f"{label}{item['region']}{identity} {item['conf']:.2f}"
         cv.putText(
             image, text, (max(0, x1), max(15, y1 - 5)), cv.FONT_HERSHEY_SIMPLEX, 0.45, color, 1
         )

@@ -1,7 +1,7 @@
-"""Detect people in pre-exported polygon ROI videos and merge detections into original video.
+"""Detect people and sports balls in polygon ROI videos and merge into the original video.
 
 Expected files (from roi_selector.py):
-  test2.mp4, roi_config.json,
+  test1.mp4, roi_config.json,
   roi_output/football.mp4, roi_output/track.mp4, roi_output/basketball.mp4
 
 Usage:
@@ -17,7 +17,18 @@ from pathlib import Path
 
 import cv2 as cv
 import numpy as np
-from roi_analysis import PersonTracker, RunMetrics, draw_detections, infer_region, validate_settings
+from roi_analysis import (
+    BALL_CLASS_ID,
+    DETECTION_COLUMNS,
+    PERSON_CLASS_ID,
+    PersonTracker,
+    RunMetrics,
+    class_aware_nms,
+    detection_row,
+    draw_detections,
+    infer_region,
+    validate_settings,
+)
 from ultralytics import YOLO
 
 # ---------- USER SETTINGS ----------
@@ -37,6 +48,7 @@ REGION_IMGSZ = {
     "basketball": 960,
 }
 CONF = 0.15
+BALL_CONF = 0.25  # 공 검출 신뢰도. None으로 설정하면 공 검출을 끕니다.
 IOU_NMS = 0.50
 SCALE = 2.0  # Default OpenCV zoom for regions without an override
 REGION_SCALE = {  # OpenCV 확대 배율: YOLO의 REGION_IMGSZ와 독립적인 설정
@@ -68,19 +80,10 @@ def get_saved_crop_origin(polygons):
     return max(0, x), max(0, y), valid
 
 
-def nms_detections(detections, confidence_threshold=CONF, iou_threshold=IOU_NMS):
-    if not detections:
-        return []
-    boxes_xywh = []
-    scores = []
-    for item in detections:
-        x1, y1, x2, y2 = item["bbox"]
-        boxes_xywh.append([int(x1), int(y1), max(1, int(x2 - x1)), max(1, int(y2 - y1))])
-        scores.append(float(item["conf"]))
-    indices = cv.dnn.NMSBoxes(boxes_xywh, scores, confidence_threshold, iou_threshold)
-    if indices is None or len(indices) == 0:
-        return []
-    return [detections[int(i)] for i in np.asarray(indices).reshape(-1)]
+def nms_detections(
+    detections, confidence_threshold=CONF, iou_threshold=IOU_NMS, ball_confidence=None
+):
+    return class_aware_nms(detections, confidence_threshold, iou_threshold, ball_confidence)
 
 
 def main(max_frames=None):
@@ -156,26 +159,11 @@ def main(max_frames=None):
             device = 0 if USE_CUDA else "cpu"
             tracker = PersonTracker(fps) if ENABLE_TRACKING else None
             metrics = RunMetrics()
+            ball_metrics = RunMetrics()
             ANALYSIS_DIR.mkdir(parents=True, exist_ok=True)
             csv_file = (ANALYSIS_DIR / "detections.csv").open("w", newline="", encoding="utf-8-sig")
             csv_writer = csv.writer(csv_file)
-            csv_writer.writerow(
-                [
-                    "frame",
-                    "time_sec",
-                    "region",
-                    "track_id",
-                    "confidence",
-                    "x1",
-                    "y1",
-                    "x2",
-                    "y2",
-                    "foot_x",
-                    "foot_y",
-                    "opencv_scale",
-                    "yolo_imgsz",
-                ]
-            )
+            csv_writer.writerow(DETECTION_COLUMNS)
             frame_idx = 0
             while True:
                 if max_frames is not None and frame_idx >= max_frames:
@@ -206,37 +194,25 @@ def main(max_frames=None):
                         roi_imgsz[name],
                         CONF,
                         device,
+                        ball_confidence=BALL_CONF,
                     )
                     all_detections.extend(items)
                     inference_seconds += timing["inference_seconds"]
                     enlarged_regions[name] = (enlarged, timing["sx"], timing["sy"])
 
-                merged = nms_detections(all_detections)
+                merged = nms_detections(all_detections, CONF, IOU_NMS, BALL_CONF)
                 if tracker:
                     tracker.update(merged, (height, width), original_frame)
-                metrics.add(
-                    frame_idx, merged, time.perf_counter() - frame_started, inference_seconds
-                )
+                people = [item for item in merged if item["class_id"] == PERSON_CLASS_ID]
+                balls = [item for item in merged if item["class_id"] == BALL_CLASS_ID]
+                processing_seconds = time.perf_counter() - frame_started
+                metrics.add(frame_idx, people, processing_seconds, inference_seconds)
+                ball_metrics.add(frame_idx, balls, processing_seconds, inference_seconds)
                 annotated = draw_detections(original_frame, merged, REGION_COLORS)
                 for item in merged:
-                    x1, y1, x2, y2 = item["bbox"]
                     name = item["region"]
                     csv_writer.writerow(
-                        [
-                            frame_idx,
-                            frame_idx / fps,
-                            name,
-                            item.get("track_id"),
-                            item["conf"],
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            (x1 + x2) / 2,
-                            y2,
-                            roi_scales[name],
-                            roi_imgsz[name],
-                        ]
+                        detection_row(frame_idx, fps, item, roi_scales[name], roi_imgsz[name])
                     )
                 csv_file.flush()
 
@@ -276,7 +252,7 @@ def main(max_frames=None):
 
                 cv.putText(
                     annotated,
-                    f"Frame {frame_idx}  People {len(merged)}",
+                    f"Frame {frame_idx}  People {len(people)}  Balls {len(balls)}",
                     (18, 35),
                     cv.FONT_HERSHEY_SIMPLEX,
                     0.9,
@@ -285,7 +261,11 @@ def main(max_frames=None):
                 )
                 writer.write(annotated)
                 frame_idx += 1
-                print(f"\rFrame {frame_idx}: {len(merged)} people", end="", flush=True)
+                print(
+                    f"\rFrame {frame_idx}: {len(people)} people, {len(balls)} balls",
+                    end="",
+                    flush=True,
+                )
                 if SHOW_PREVIEW:
                     preview_scale = min(1.0, MAX_PREVIEW_WIDTH / width)
                     preview = cv.resize(annotated, None, fx=preview_scale, fy=preview_scale)
@@ -299,8 +279,10 @@ def main(max_frames=None):
                 "opencv_scales": roi_scales,
                 "region_imgsz": roi_imgsz,
                 "confidence": CONF,
+                "ball_confidence": BALL_CONF,
                 "tracking": ENABLE_TRACKING,
                 "metrics": metrics.summary(),
+                "ball_metrics": ball_metrics.summary(),
             }
             (ANALYSIS_DIR / "summary.json").write_text(
                 json.dumps(summary, indent=2), encoding="utf-8"

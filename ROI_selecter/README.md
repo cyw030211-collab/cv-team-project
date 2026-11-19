@@ -31,6 +31,14 @@ REGION_IMGSZ = {
 
 ## 검출·추적 실행
 
+사람(`person`, COCO class 0)과 공(`sports ball`, class 32)을 한 번에 검출합니다.
+`CONF=0.15`는 사람, `BALL_CONF=0.25`는 공의 신뢰도 기준입니다.
+`BALL_CONF=None`으로 설정하면 공 검출을 끌 수 있습니다.
+사람은 구역별 색상과 ID로, 공은 노란 박스·원과 `Ball` 라벨로 표시합니다.
+사람은 발 위치, 공은 박스 중심이 ROI 안에 있는지 검사합니다.
+중복 검출은 객체 종류별로 제거하므로 사람이 공을 가리거나 박스가 겹쳐도 서로 제거하지 않습니다.
+사람만 ByteTrack으로 추적하며 공에는 사람 ID를 붙이지 않습니다.
+
 ```powershell
 python ROI_selecter/roi_yolo_merge.py
 ```
@@ -46,8 +54,10 @@ python ROI_selecter/roi_yolo_merge.py --no-preview --max-frames 120
 
 - `combined_detection.mp4`: 원본 영상 위 검출·ID 표시
 - `outputs/roi_analysis/*_enlarged.mp4`: 구역별 확대 영상 위 검출·ID 표시
-- `outputs/roi_analysis/detections.csv`: 프레임 번호, 초, 구역, 추적 ID, 신뢰도, 원본 좌표 박스와 발 위치, 확대 배율, 모델 입력 크기
-- `outputs/roi_analysis/summary.json`: 설정과 처리·추적 지표
+- `outputs/roi_analysis/detections.csv`: 프레임 번호, 초, 구역, 객체 종류, 추적 ID, 신뢰도, 원본 좌표 박스·중심·발 위치, 확대 배율, 모델 입력 크기
+- `outputs/roi_analysis/summary.json`: 설정과 사람 처리·추적 지표(`metrics`), 공 검출 지표(`ball_metrics`)
+
+공의 CSV 행에는 `class_id=32`, `class_name=sports ball`과 중심 좌표가 기록되며, 사람용 발 위치와 추적 ID는 비워 둡니다.
 
 프레임 번호는 **0부터**, 시각은 원본 프레임 번호 / 원본 FPS입니다. 중간 프레임을 생략하지 않습니다.
 기본값은 CPU이며, `ENABLE_TRACKING=False`로 추적을 끌 수 있습니다.
@@ -76,6 +86,8 @@ python ROI_selecter/compare_roi_settings.py --start-frame 60 --frames 60 --sampl
 - `--save-videos`를 지정한 경우 `enlarged_tracking.mp4`: 해당 설정의 확대된 추적 영상
 
 비교 시 ID는 **구역·실험 설정마다 별개**입니다. 서로 다른 실험의 같은 숫자 ID가 같은 사람을 의미하지 않습니다.
+기존 검출률·추적 지표는 사람만 평가합니다. 공의 표본 개수(`sample_balls`), 평균 개수(`mean_balls_per_frame`),
+검출 프레임 비율(`ball_detected_frame_ratio`)은 별도로 기록하며 사람 수나 추적 지표에 더하지 않습니다.
 
 ## 지표 해석
 

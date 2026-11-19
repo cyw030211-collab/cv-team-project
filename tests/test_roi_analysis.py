@@ -10,11 +10,25 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "ROI_selecter"))
-from roi_analysis import PersonTracker, RunMetrics, infer_region  # noqa: E402
+from roi_analysis import (  # noqa: E402
+    BALL_CLASS_ID,
+    DETECTION_COLUMNS,
+    PersonTracker,
+    RunMetrics,
+    class_aware_nms,
+    detection_row,
+    infer_region,
+)
 
 
-def detection(identity=1, box=(102, 203, 108, 209)):
-    return {"bbox": list(box), "conf": 0.9, "region": "football", "track_id": identity}
+def detection(identity=1, box=(102, 203, 108, 209), class_id=0):
+    return {
+        "bbox": list(box),
+        "conf": 0.9,
+        "region": "football",
+        "track_id": identity,
+        "class_id": class_id,
+    }
 
 
 class CoordinateTests(unittest.TestCase):
@@ -28,6 +42,7 @@ class CoordinateTests(unittest.TestCase):
                                 [[2 * 22 / 17, 3 * 14 / 11, 8 * 22 / 17, 9 * 14 / 11]]
                             ),
                             conf=torch.tensor([0.9]),
+                            cls=torch.tensor([0]),
                         )
                     )
                 ]
@@ -47,6 +62,79 @@ class CoordinateTests(unittest.TestCase):
         self.assertEqual(enlarged.shape[:2], (14, 22))
         np.testing.assert_allclose(items[0]["bbox"], [102, 203, 108, 209], atol=1e-5)
         self.assertNotEqual(timing["sx"], timing["sy"])
+
+
+class BallDetectionTests(unittest.TestCase):
+    @staticmethod
+    def model(boxes, scores, classes):
+        return SimpleNamespace(
+            predict=lambda **kwargs: [
+                SimpleNamespace(
+                    boxes=SimpleNamespace(
+                        xyxy=torch.tensor(boxes, dtype=torch.float32),
+                        conf=torch.tensor(scores),
+                        cls=torch.tensor(classes),
+                    )
+                )
+            ]
+        )
+
+    def test_people_and_balls_have_independent_confidence_thresholds(self):
+        polygon = np.array([[0, 0], [99, 0], [99, 99], [0, 99]], dtype=np.int32)
+        model = self.model([[10, 10, 20, 20]] * 3, [0.2, 0.2, 0.3], [0, 32, 32])
+        items, _, _ = infer_region(
+            model,
+            np.zeros((100, 100, 3), np.uint8),
+            "football",
+            (0, 0, [polygon]),
+            (100, 100),
+            1.0,
+            960,
+            0.15,
+            "cpu",
+            0.25,
+        )
+        self.assertEqual([item["class_id"] for item in items], [0, 32])
+
+    def test_ball_uses_center_while_person_uses_foot_for_roi_filter(self):
+        polygon = np.array([[0, 0], [99, 0], [99, 50], [0, 50]], dtype=np.int32)
+        model = self.model([[10, 40, 20, 60]] * 2, [0.9, 0.9], [0, 32])
+        items, _, _ = infer_region(
+            model,
+            np.zeros((100, 100, 3), np.uint8),
+            "football",
+            (0, 0, [polygon]),
+            (100, 100),
+            1.0,
+            960,
+            0.15,
+            "cpu",
+            0.25,
+        )
+        self.assertEqual([item["class_id"] for item in items], [32])
+
+    def test_nms_keeps_overlapping_person_and_ball_but_removes_duplicate_balls(self):
+        items = [detection(), detection(None, class_id=32), detection(None, class_id=32)]
+        kept = class_aware_nms(items, 0.15, 0.5, 0.25)
+        self.assertEqual(sorted(item["class_id"] for item in kept), [0, 32])
+
+    def test_ball_threshold_can_be_lower_than_person_threshold(self):
+        ball = detection(None, class_id=BALL_CLASS_ID)
+        ball["conf"] = 0.2
+        self.assertEqual(len(class_aware_nms([ball], 0.5, 0.5, 0.1)), 1)
+
+    def test_ball_csv_has_class_and_center_but_no_person_foot_position(self):
+        row = dict(
+            zip(
+                DETECTION_COLUMNS,
+                detection_row(30, 30, detection(None, class_id=32), 2, 2560),
+                strict=True,
+            )
+        )
+        self.assertEqual(row["class_name"], "sports ball")
+        self.assertEqual((row["center_x"], row["center_y"]), (105, 206))
+        self.assertIsNone(row["foot_y"])
+        self.assertIsNone(row["track_id"])
 
 
 class MetricsTests(unittest.TestCase):
@@ -90,6 +178,13 @@ class MetricsTests(unittest.TestCase):
     importlib.util.find_spec("ultralytics"), "Optional ultralytics package is not installed"
 )
 class TrackingTests(unittest.TestCase):
+    def test_balls_are_excluded_and_person_indices_are_mapped_back_correctly(self):
+        tracker = PersonTracker(30)
+        items = [detection(None, class_id=32), detection(None)]
+        tracker.update(items, (1080, 1920))
+        self.assertIsNone(items[0]["track_id"])
+        self.assertIsNotNone(items[1]["track_id"])
+
     def test_same_person_keeps_id_across_short_occlusion(self):
         tracker = PersonTracker(30)
         identifiers = []
