@@ -1,7 +1,8 @@
-import cv2 as cv
-import numpy as np
 import json
 from pathlib import Path
+
+import cv2 as cv
+import numpy as np
 
 # ==========================================
 # 1. 설정
@@ -15,7 +16,7 @@ OUTPUT_DIR = Path("roi_output")
 REGIONS = {
     "1": ("football", (0, 255, 0)),
     "2": ("track", (0, 165, 255)),
-    "3": ("basketball", (255, 100, 0))
+    "3": ("basketball", (255, 100, 0)),
 }
 
 DISPLAY_MAX_WIDTH = 1280
@@ -24,13 +25,12 @@ DISPLAY_MAX_HEIGHT = 800
 # ==========================================
 # 2. 전역 변수
 # ==========================================
-regions = {
-    name: [] for name, _ in REGIONS.values()
-}
+regions = {name: [] for name, _ in REGIONS.values()}
 current_key = "1"
 current_points = []
 scale = 1.0
 first_frame = None
+
 
 # ==========================================
 # 3. 마우스 클릭 이벤트
@@ -60,28 +60,19 @@ def draw_regions(frame):
     display = frame.copy()
 
     # 확정된 다각형
-    for key, (name, color) in REGIONS.items():
+    for _key, (name, color) in REGIONS.items():
         for polygon in regions[name]:
             pts = np.array(polygon, dtype=np.int32)
 
             cv.fillPoly(overlay, [pts], color)
 
-            cv.polylines(
-                display, [pts], True, color, 3
-            )
+            cv.polylines(display, [pts], True, color, 3)
 
             center = np.mean(pts, axis=0).astype(int)
-            cv.putText(
-                display, name,
-                tuple(center),
-                cv.FONT_HERSHEY_SIMPLEX,
-                0.8, color, 2
-            )
+            cv.putText(display, name, tuple(center), cv.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
 
     # 투명하게 색상 합성
-    display = cv.addWeighted(
-        overlay, 0.2, display, 0.8, 0
-    )
+    display = cv.addWeighted(overlay, 0.2, display, 0.8, 0)
 
     # 현재 선택 중인 점
     if current_points:
@@ -91,17 +82,10 @@ def draw_regions(frame):
         for i, (x, y) in enumerate(current_points):
             cv.circle(display, (x, y), 6, color, -1)
 
-            cv.putText(
-                display, str(i + 1),
-                (x + 7, y - 7),
-                cv.FONT_HERSHEY_SIMPLEX,
-                0.6, color, 2
-            )
+            cv.putText(display, str(i + 1), (x + 7, y - 7), cv.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
 
         if len(pts) >= 2:
-            cv.polylines(
-                display, [pts], False, color, 2
-            )
+            cv.polylines(display, [pts], False, color, 2)
 
     return display
 
@@ -160,10 +144,7 @@ def export_roi_videos():
         mask = build_mask((h, w), polygons)
 
         # 다각형을 감싸는 직사각형 좌표
-        all_pts = np.array(
-            [p for poly in polygons for p in poly],
-            dtype=np.int32
-        )
+        all_pts = np.array([p for poly in polygons for p in poly], dtype=np.int32)
 
         x, y, rw, rh = cv.boundingRect(all_pts)
 
@@ -184,7 +165,7 @@ def export_roi_videos():
             str(OUTPUT_DIR / f"{name}.mp4"),
             cv.VideoWriter_fourcc(*"mp4v"),
             fps,
-            (output_w, output_h)
+            (output_w, output_h),
         )
 
         if not writer.isOpened():
@@ -195,7 +176,7 @@ def export_roi_videos():
         roi_infos[name] = {
             "rect": (x, y, rw, rh),
             "size": (output_w, output_h),
-            "mask": mask[y:y+rh, x:x+rw]
+            "mask": mask[y : y + rh, x : x + rw],
         }
 
     try:
@@ -209,17 +190,12 @@ def export_roi_videos():
                 output_w, output_h = info["size"]
 
                 # 원본 프레임에서 직사각형 Crop
-                crop = frame[y:y+rh, x:x+rw]
+                crop = frame[y : y + rh, x : x + rw]
 
                 # 다각형 바깥을 검은색으로 처리
-                masked = cv.bitwise_and(
-                    crop, crop, mask=info["mask"]
-                )
+                masked = cv.bitwise_and(crop, crop, mask=info["mask"])
 
-                output = np.zeros(
-                    (output_h, output_w, 3),
-                    dtype=np.uint8
-                )
+                output = np.zeros((output_h, output_w, 3), dtype=np.uint8)
                 output[:rh, :rw] = masked
 
                 writers[name].write(output)
@@ -252,11 +228,7 @@ def main():
 
     h, w = first_frame.shape[:2]
 
-    scale = min(
-        DISPLAY_MAX_WIDTH / w,
-        DISPLAY_MAX_HEIGHT / h,
-        1.0
-    )
+    scale = min(DISPLAY_MAX_WIDTH / w, DISPLAY_MAX_HEIGHT / h, 1.0)
 
     window_name = "ROI Selector"
 
@@ -281,24 +253,11 @@ def main():
         name, color = REGIONS[current_key]
 
         # 좌상단에 현재 선택 구역 표시
-        cv.rectangle(
-            display, (0, 0), (500, 60),
-            (0, 0, 0), -1
-        )
+        cv.rectangle(display, (0, 0), (500, 60), (0, 0, 0), -1)
 
-        cv.putText(
-            display, f"SELECTING: {name}",
-            (15, 40),
-            cv.FONT_HERSHEY_SIMPLEX,
-            1, color, 2
-        )
+        cv.putText(display, f"SELECTING: {name}", (15, 40), cv.FONT_HERSHEY_SIMPLEX, 1, color, 2)
 
-        view = cv.resize(
-            display,
-            None,
-            fx=scale,
-            fy=scale
-        )
+        view = cv.resize(display, None, fx=scale, fy=scale)
 
         cv.imshow(window_name, view)
 

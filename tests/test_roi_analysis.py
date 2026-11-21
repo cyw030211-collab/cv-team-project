@@ -18,6 +18,7 @@ from roi_analysis import (  # noqa: E402
     class_aware_nms,
     detection_row,
     infer_region,
+    infer_region_components,
 )
 
 
@@ -32,6 +33,81 @@ def detection(identity=1, box=(102, 203, 108, 209), class_id=0):
 
 
 class CoordinateTests(unittest.TestCase):
+    def test_original_context_keeps_heads_and_filters_by_ground_foot(self):
+        polygon = np.int32([[100, 100], [150, 100], [150, 150], [100, 150]])
+        original = np.full((200, 200, 3), 123, np.uint8)
+
+        class Model:
+            def predict(self, **kwargs):
+                # Crop starts at (52, 52): pixels above the ROI must remain visible.
+                self_shape = kwargs["source"].shape[:2]
+                if self_shape != (147, 147) or kwargs["source"][10, 10, 0] != 123:
+                    raise AssertionError("Original-frame context was lost")
+                return [
+                    SimpleNamespace(
+                        boxes=SimpleNamespace(
+                            xyxy=torch.tensor(
+                                [[58, 28, 68, 68], [58, 18, 68, 38]], dtype=torch.float32
+                            ),
+                            conf=torch.tensor([0.9, 0.9]),
+                            cls=torch.tensor([0, 0]),
+                        )
+                    )
+                ]
+
+        items, preview, _ = infer_region_components(
+            Model(),
+            np.zeros((52, 52, 3), np.uint8),
+            "football",
+            (100, 100, [polygon]),
+            (200, 200),
+            1.0,
+            960,
+            0.15,
+            "cpu",
+            original_frame=original,
+        )
+        self.assertEqual(len(items), 1)
+        np.testing.assert_allclose(items[0]["bbox"], [110, 80, 120, 120])
+        self.assertEqual(preview.shape[:2], (52, 52))
+
+    def test_separated_components_keep_their_own_crop_offsets(self):
+        calls = []
+
+        class Model:
+            def predict(self, **kwargs):
+                calls.append(kwargs["source"].shape[:2])
+                return [
+                    SimpleNamespace(
+                        boxes=SimpleNamespace(
+                            xyxy=torch.tensor([[2, 2, 8, 8]], dtype=torch.float32),
+                            conf=torch.tensor([0.9]),
+                            cls=torch.tensor([0]),
+                        )
+                    )
+                ]
+
+        polygons = [
+            np.int32([[100, 200], [110, 200], [110, 210], [100, 210]]),
+            np.int32([[160, 240], [170, 240], [170, 250], [160, 250]]),
+        ]
+        items, preview, timing = infer_region_components(
+            Model(),
+            np.zeros((60, 80, 3), np.uint8),
+            "track",
+            (100, 200, polygons),
+            (300, 300),
+            1.0,
+            960,
+            0.15,
+            "cpu",
+        )
+        self.assertEqual(calls, [(11, 11), (11, 11)])
+        self.assertEqual(preview.shape[:2], (60, 80))
+        np.testing.assert_allclose(items[0]["bbox"], [102, 202, 108, 208])
+        np.testing.assert_allclose(items[1]["bbox"], [162, 242, 168, 248])
+        self.assertEqual((timing["sx"], timing["sy"]), (1, 1))
+
     def test_noninteger_resize_maps_boxes_back_to_original_pixels(self):
         class Model:
             def predict(self, **kwargs):

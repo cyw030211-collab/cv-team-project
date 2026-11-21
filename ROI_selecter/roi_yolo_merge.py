@@ -1,7 +1,9 @@
-"""Detect people and sports balls in polygon ROI videos and merge into the original video.
+"""Detect and track in original coordinates; default output is a NEW comparison run.
+
+Use --legacy only to explicitly run the original pipeline and its original output paths.
 
 Expected files (from roi_selector.py):
-  test1.mp4, roi_config.json,
+  test2.mp4, roi_config.json,
   roi_output/football.mp4, roi_output/track.mp4, roi_output/basketball.mp4
 
 Usage:
@@ -26,7 +28,7 @@ from roi_analysis import (
     class_aware_nms,
     detection_row,
     draw_detections,
-    infer_region,
+    infer_region_components,
     validate_settings,
 )
 from ultralytics import YOLO
@@ -184,7 +186,7 @@ def main(max_frames=None):
                             f"ROI video '{name}' ended at original frame {frame_idx}. "
                             "All videos must come from the same original and preserve every frame."
                         )
-                    items, enlarged, timing = infer_region(
+                    items, enlarged, timing = infer_region_components(
                         model,
                         roi_frame,
                         name,
@@ -195,6 +197,7 @@ def main(max_frames=None):
                         CONF,
                         device,
                         ball_confidence=BALL_CONF,
+                        original_frame=original_frame,
                     )
                     all_detections.extend(items)
                     inference_seconds += timing["inference_seconds"]
@@ -281,6 +284,7 @@ def main(max_frames=None):
                 "confidence": CONF,
                 "ball_confidence": BALL_CONF,
                 "tracking": ENABLE_TRACKING,
+                "inference_source": "original_frame_per_polygon_with_48px_context",
                 "metrics": metrics.summary(),
                 "ball_metrics": ball_metrics.summary(),
             }
@@ -308,9 +312,43 @@ if __name__ == "__main__":
         "--no-preview", action="store_true", help="Save results without opening windows"
     )
     parser.add_argument("--max-frames", type=int, help="Process only this many consecutive frames")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--enhanced",
+        action="store_true",
+        help="Spatial tracking in a NEW run folder (default; flag kept for compatibility)",
+    )
+    mode.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Explicitly use original pipeline/output paths (may overwrite those outputs)",
+    )
+    parser.add_argument("--tracking-config", type=Path)
+    parser.add_argument("--exit-boundaries", type=Path)
+    parser.add_argument(
+        "--run-dir", type=Path, help="Enhanced run directory; must not already exist"
+    )
     args = parser.parse_args()
     if args.max_frames is not None and args.max_frames <= 0:
         parser.error("--max-frames must be positive")
+    if not args.legacy:
+        from roi_tracking import main as enhanced_main
+
+        enhanced_args = []
+        for option, value in [
+            ("--config", args.tracking_config),
+            ("--exits", args.exit_boundaries),
+            ("--output-dir", args.run_dir),
+            ("--max-frames", args.max_frames),
+        ]:
+            if value is not None:
+                enhanced_args.extend([option, str(value)])
+        if not args.no_preview:
+            enhanced_args.append("--preview")
+        enhanced_main(enhanced_args)
+        raise SystemExit(0)
+    if args.tracking_config or args.exit_boundaries or args.run_dir:
+        parser.error("--tracking-config, --exit-boundaries, --run-dir cannot be used with --legacy")
     if args.no_preview:
         SHOW_PREVIEW = SHOW_REGION_PREVIEW = False
     main(max_frames=args.max_frames)

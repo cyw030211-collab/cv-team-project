@@ -57,7 +57,6 @@ def test_yolo_detects_people_in_local_video() -> None:
 
 
 def show_video() -> None:
-    import cv2
     import torch
     from ultralytics import YOLO
 

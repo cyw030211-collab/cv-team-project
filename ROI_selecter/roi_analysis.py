@@ -46,8 +46,11 @@ def foot_inside(box, polygons):
     )
 
 
-def object_inside(box, polygons, class_id):
+def object_inside(box, polygons, class_id, person_margin=0):
     if class_id == PERSON_CLASS_ID:
+        if person_margin > 0:
+            foot = (float((box[0] + box[2]) / 2), float(box[3]))
+            return any(cv.pointPolygonTest(p, foot, True) >= -person_margin for p in polygons)
         return foot_inside(box, polygons)
     x1, y1, x2, y2 = box
     center = (float((x1 + x2) / 2), float((y1 + y2) / 2))
@@ -112,6 +115,7 @@ def infer_region(
     confidence,
     device,
     ball_confidence=None,
+    person_margin=0,
 ):
     """YOLO returns source-image coordinates; undo OpenCV resize, then add crop origin."""
     validate_settings(scale, imgsz)
@@ -166,7 +170,7 @@ def infer_region(
             if (
                 mapped[2] > mapped[0]
                 and mapped[3] > mapped[1]
-                and object_inside(mapped, polygons, class_id)
+                and object_inside(mapped, polygons, class_id, person_margin)
             ):
                 items.append(
                     {
@@ -190,20 +194,114 @@ def infer_region(
     )
 
 
+def infer_region_components(
+    model,
+    frame,
+    name,
+    origin,
+    original_size,
+    scale,
+    imgsz,
+    confidence,
+    device,
+    ball_confidence=None,
+    original_frame=None,
+    context_pixels=48,
+    person_margin=0,
+):
+    """Infer separated ROI polygons independently so distant people keep input resolution.
+
+    Return a full-region preview and original-video boxes; the caller still applies
+    global NMS to overlapping components before tracking and counting.
+    """
+    crop_x, crop_y, polygons = origin
+    if original_frame is None and len(polygons) <= 1:
+        return infer_region(
+            model,
+            frame,
+            name,
+            origin,
+            original_size,
+            scale,
+            imgsz,
+            confidence,
+            device,
+            ball_confidence,
+            person_margin,
+        )
+    validate_settings(scale, imgsz)
+    started = time.perf_counter()
+    detections = []
+    inference_seconds = 0.0
+    height, width = frame.shape[:2]
+    for polygon in polygons:
+        x, y, w, h = cv.boundingRect(polygon)
+        if original_frame is not None:
+            # A foot can be inside the ground ROI while the person's head is above
+            # it. Infer on unmasked original pixels, then filter by the foot ROI.
+            source_height, source_width = original_frame.shape[:2]
+            x0, y0 = max(0, x - context_pixels), max(0, y - context_pixels)
+            x1 = min(source_width, x + w + context_pixels)
+            y1 = min(source_height, y + h + context_pixels)
+            component = original_frame[y0:y1, x0:x1]
+            offset = (x0, y0)
+        else:
+            x0, y0 = max(0, x - crop_x), max(0, y - crop_y)
+            x1, y1 = min(width, x + w - crop_x), min(height, y + h - crop_y)
+            component = frame[y0:y1, x0:x1]
+            offset = (crop_x + x0, crop_y + y0)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        if original_frame is None:
+            local_polygon = polygon - np.array(offset, dtype=np.int32)
+            mask = np.zeros(component.shape[:2], dtype=np.uint8)
+            cv.fillPoly(mask, [local_polygon], 255)
+            component = cv.bitwise_and(component, component, mask=mask)
+        items, _, timing = infer_region(
+            model,
+            component,
+            name,
+            (*offset, [polygon]),
+            original_size,
+            scale,
+            imgsz,
+            confidence,
+            device,
+            ball_confidence,
+            person_margin,
+        )
+        detections.extend(items)
+        inference_seconds += timing["inference_seconds"]
+    target = (max(1, round(width * scale)), max(1, round(height * scale)))
+    enlarged = cv.resize(frame, target, interpolation=cv.INTER_LINEAR)
+    return (
+        detections,
+        enlarged,
+        {
+            "sx": target[0] / width,
+            "sy": target[1] / height,
+            "inference_seconds": inference_seconds,
+            "processing_seconds": time.perf_counter() - started,
+        },
+    )
+
+
 class PersonTracker:
     """Attach ByteTrack IDs to detections without replacing their original-coordinate boxes."""
 
-    def __init__(self, fps):
+    def __init__(
+        self, fps, *, high=0.25, low=0.10, new=0.25, buffer_sec=2.0, match=0.8, fuse_score=True
+    ):
         from ultralytics.trackers.byte_tracker import BYTETracker
 
         self.tracker = BYTETracker(
             SimpleNamespace(
-                track_high_thresh=0.25,
-                track_low_thresh=0.10,
-                new_track_thresh=0.25,
-                track_buffer=max(1, round(fps * 2)),
-                match_thresh=0.8,
-                fuse_score=True,
+                track_high_thresh=high,
+                track_low_thresh=low,
+                new_track_thresh=new,
+                track_buffer=max(1, round(fps * buffer_sec)),
+                match_thresh=match,
+                fuse_score=fuse_score,
             )
         )
 
