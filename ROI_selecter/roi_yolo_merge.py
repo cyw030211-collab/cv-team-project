@@ -36,7 +36,7 @@ from ultralytics import YOLO
 # ---------- USER SETTINGS ----------
 # 이 파이썬 파일 위치를 기준으로 프로젝트 루트 계산
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-ORIGINAL_VIDEO = PROJECT_ROOT / "test2.mp4"
+ORIGINAL_VIDEO = PROJECT_ROOT /"data"/ "test2.mp4"
 CONFIG_FILE = PROJECT_ROOT / "roi_config.json"
 ROI_FOLDER = PROJECT_ROOT / "roi_output"
 OUTPUT_VIDEO = PROJECT_ROOT / "combined_detection.mp4"

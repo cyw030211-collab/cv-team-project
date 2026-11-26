@@ -623,7 +623,7 @@ def preview_video(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--video", type=Path, default=PROJECT_ROOT / "test2.mp4")
+    parser.add_argument("--video", type=Path, default=PROJECT_ROOT /"data"/ "test2.mp4")
     parser.add_argument(
         "--csv", type=Path, default=PROJECT_ROOT / "outputs/roi_analysis/detections.csv"
     )

@@ -451,7 +451,7 @@ def run(args):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--video", type=Path, default=PROJECT_ROOT / "test2.mp4")
+    parser.add_argument("--video", type=Path, default=PROJECT_ROOT /"data"/ "test2.mp4")
     parser.add_argument("--regions", type=Path, default=PROJECT_ROOT / "roi_config.json")
     parser.add_argument("--config", type=Path)
     parser.add_argument(

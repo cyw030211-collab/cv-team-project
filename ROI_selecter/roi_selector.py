@@ -8,7 +8,7 @@ import numpy as np
 # 1. 설정
 # ==========================================
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-VIDEO_PATH = PROJECT_ROOT / "test2.mp4"
+VIDEO_PATH = PROJECT_ROOT /"data"/ "test2.mp4"
 JSON_PATH = "roi_config.json"
 OUTPUT_DIR = Path("roi_output")
 
