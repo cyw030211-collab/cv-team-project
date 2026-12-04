@@ -12,7 +12,7 @@
   "model": "yolo11m.pt",
   "imgsz": 1280,
   "conf": 0.15,
-  "iou": 0.8,
+  "iou": 0.7,
   "tracker": "C:\\Users\\이찬영\\Desktop\\cv-team-project\\CV_Version1_AutoROI\\config\\bytetrack.yaml",
   "clahe": false,
   "start_frame": 0,

@@ -29,6 +29,8 @@ def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode
         for k in range(n):
             img=bg.copy(); active=groups[k]
             for r in active:
+                if r['status']=='occluded_overlap':
+                    continue
                 gid=r['global_id']; pt=pixel((r['x_m'],r['y_m']),c)
                 if not (0<=pt[0]<c['width'] and 0<=pt[1]<c['height']): continue
                 key=(gid,r['segment'])
@@ -44,6 +46,8 @@ def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode
                 cv2.circle(img,pt,marker_size+2,(0,0,0),-1 if r['status']=='measured' else 2)
                 cv2.circle(img,pt,marker_size,color,-1 if r['status']=='measured' else 2)
                 label = f'ID {gid:03d}'
+                if 'overlap_ids' in r:
+                    label = 'ID ' + ' / '.join(f'{member:03d}' for member in r['overlap_ids'])
                 if details:
                     label += (f" {r.get('local_key','')} {r.get('team','Unknown')} "
                               f"({r['x_m']:.1f},{r['y_m']:.1f}) {r['speed_mps']:.1f}m/s {r['status']}")

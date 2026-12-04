@@ -9,7 +9,9 @@ import numpy as np
 from calibration import BASE, CAMERAS, calibrate, stats
 from field_geometry import ROOT, IMPROVED
 from field_map import make_map
-from improved_tracks import bins, combine, export_row, read_csv, synchronization, transform, write_csv
+from improved_tracks import (
+    bins, combine, export_row, read_csv, retain_overlapping_tracks, synchronization, transform, write_csv,
+)
 from map_diagnostics import comparison, images
 from map_visualizer import render
 from png_io import save_png
@@ -19,7 +21,7 @@ from world_homography import load_json, save_json
 TRACK_FIELDS = ['timestamp','sync_timestamp','frame_id','global_id','local_id','camera_id','team',
                 'x_raw_m','y_raw_m','x_filtered_m','y_filtered_m','vx_mps','vy_mps','speed_mps',
                 'direction_deg','confidence','position_uncertainty','tracking_status',
-                'is_interpolated','is_outlier','match_confidence']
+                'is_interpolated','is_outlier','match_confidence','occluded_by','recovered_from']
 
 
 def raw_positions(rows):
@@ -175,8 +177,6 @@ def main():
     assert len({(r['frame'],r['global_id']) for r in merged})==len(merged)
     map_data=dict(mapping=mapping,links=links,zoom_offset_s=sync['offset_s'],sync=sync,
                   start_s=start,end_s=end,fps=fps)
-    save_json(out/'global_id_mapping.json',map_data)
-    save_json(folders['merged']/'global_id_mapping.json',map_data)
     for name,records,fields in [
         ('merged_world_tracks',merged,['frame','global_id','x_raw','y_raw']),
         ('id_match_log',links,['wide','zoom','votes','accepted','match_confidence']),
@@ -190,6 +190,15 @@ def main():
     final=raw if a.filter=='off' else smooth(
         merged,fps,rts=a.filter=='rts',max_speed=12,occlusion_links=occlusion_links,
         occlusion_gap=settings.get('tracklet_long_gap_s',2.0))
+    final=retain_overlapping_tracks(final,merged,rows,mapping,start,fps,n)
+    recoveries = {}
+    for r in final:
+        if 'recovered_from' in r:
+            source, target = r['recovered_from'], r['global_id']
+            recoveries.setdefault((source,target),dict(source_global_id=source,global_id=target,first_frame=r['frame']))
+    map_data['overlap_recoveries'] = list(recoveries.values())
+    save_json(out/'global_id_mapping.json',map_data)
+    save_json(folders['merged']/'global_id_mapping.json',map_data)
     write_csv(out/'final_tracks.csv',list(final_rows(final)),TRACK_FIELDS)
     log_corrections(folders['diagnostics']/'trajectory_corrections.csv',final)
     render(bg,c,raw,n,fps,out,start,name='merged_raw_map',save_trajectory=False,**options)
