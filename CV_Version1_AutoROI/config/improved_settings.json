@@ -3,7 +3,7 @@
   "sync_events": [],
   "same_capture": null,
   "field_tolerance_m": 0.35,
-  "buffer_m": 2.0,
+  "buffer_m": 0.5,
   "zoom_world_polygon": null,
   "tracklet_gap_s": 0.45,
   "tracklet_long_gap_s": 2.0,

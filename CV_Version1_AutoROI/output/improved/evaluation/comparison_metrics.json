@@ -38,63 +38,66 @@
   },
   "improved": {
     "status": {
-      "measured": 11781,
-      "interpolated": 1107,
-      "rejected": 5
+      "measured": 13925,
+      "interpolated": 429,
+      "rejected": 114
     },
-    "observed_global_ids": 84,
+    "observed_global_ids": 125,
     "correction_m": {
-      "median": 0.0884796221140831,
-      "p90": 0.27646834195388026,
-      "p95": 0.3611705840535658,
-      "p99": 0.5618417224437374,
-      "max": 2.2544754632206203
+      "median": 0.10454813753691726,
+      "p90": 0.35190499149161686,
+      "p95": 0.4954256329712135,
+      "p99": 1.4790778242974028,
+      "max": 10.195822809677527
     },
     "raw_consecutive_jumps_m": {
-      "median": 0.05220009680673445,
-      "p90": 0.20465549698807514,
-      "p95": 0.2886466984862659,
-      "p99": 0.5453660708154736,
-      "max": 2.0383541916534744
+      "median": 0.06746852580311898,
+      "p90": 0.2318203641599324,
+      "p95": 0.3227395488215336,
+      "p99": 0.7038582516272688,
+      "max": 6.5514483381248105
     },
-    "speeds_over_9_mps": 3,
+    "speeds_over_9_mps": 0,
     "track_length_rows": {
-      "median": 40.0,
-      "p90": 571.6000000000005,
-      "p95": 644.0,
-      "p99": 644.0,
-      "max": 644.0
+      "median": 26.0,
+      "p90": 326.4000000000001,
+      "p95": 591.5999999999999,
+      "p99": 619.0,
+      "max": 619.0
     },
-    "assigned_global_ids": 140,
-    "cross_camera_links": 7,
-    "local_stitches": 25
+    "assigned_global_ids": 171,
+    "cross_camera_links": 26,
+    "local_stitches": 28
   },
   "cameras": {
     "wide": {
-      "raw_local_ids": 232,
-      "field_local_ids": 106,
-      "field_rows": 22803,
+      "raw_local_ids": 156,
+      "field_local_ids": 130,
+      "field_rows": 20534,
       "team_observations": {
-        "Unknown": 22803
+        "Yellow": 5920,
+        "Unknown": 10331,
+        "White": 4283
       },
       "rejected": {
-        "outside_soccer_field": 10597
+        "outside_soccer_field": 3956
       },
       "frames_without_detector_boxes": 0,
       "frames_without_track_ids": 0,
-      "fps": 59.63692156342628,
+      "fps": 30.0,
       "timestamp_fallback_frames": 0
     },
     "zoom": {
-      "raw_local_ids": 95,
-      "field_local_ids": 66,
-      "field_rows": 15897,
+      "raw_local_ids": 107,
+      "field_local_ids": 95,
+      "field_rows": 16533,
       "team_observations": {
-        "Unknown": 14898,
-        "White": 999
+        "Yellow": 984,
+        "White": 9331,
+        "Unknown": 6218
       },
       "rejected": {
-        "outside_soccer_field": 4769
+        "outside_soccer_field": 389
       },
       "frames_without_detector_boxes": 0,
       "frames_without_track_ids": 0,
@@ -103,8 +106,8 @@
     }
   },
   "calibration": "direct_field_lines",
-  "overlap_observations": 7354,
-  "camera_selection_duplicates": 6,
+  "overlap_observations": 646,
+  "camera_selection_duplicates": 87,
   "sync": {
     "scale": 1.0,
     "offset_s": 0.0,

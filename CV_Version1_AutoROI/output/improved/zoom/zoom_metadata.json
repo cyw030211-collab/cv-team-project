@@ -1,10 +1,10 @@
 {
   "camera_id": "zoom",
-  "source": "C:\\Users\\이찬영\\Desktop\\cv-team-project\\CV_Version1_AutoROI\\input\\zoom.MOV",
+  "source": "C:\\Users\\이찬영\\Desktop\\cv-team-project\\CV_Version1_AutoROI\\input\\zoom.mp4",
   "fps": 30.0,
   "width": 1920,
   "height": 1080,
-  "source_frame_count": 1017,
+  "source_frame_count": 994,
   "coordinate_system": "original decoded image pixels, origin top-left, no undistortion",
   "timestamp_method": "CAP_PROP_POS_MSEC with monotonic FPS fallback",
   "offset_seconds": 0.0,
@@ -12,12 +12,12 @@
   "model": "yolo11m.pt",
   "imgsz": 1280,
   "conf": 0.15,
-  "iou": 0.7,
+  "iou": 0.8,
   "tracker": "C:\\Users\\이찬영\\Desktop\\cv-team-project\\CV_Version1_AutoROI\\config\\bytetrack.yaml",
   "clahe": false,
   "start_frame": 0,
   "start_seconds_requested": 0.0,
-  "processed_frames": 1017,
+  "processed_frames": 994,
   "timestamp_fallback_frames": 0,
   "status": "completed_decode"
 }
