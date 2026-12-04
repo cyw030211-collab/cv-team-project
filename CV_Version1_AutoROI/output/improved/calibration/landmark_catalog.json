@@ -1,0 +1,94 @@
+{
+  "center_point": [
+    50.0,
+    34.0
+  ],
+  "center_touchline_left": [
+    50.0,
+    0
+  ],
+  "center_touchline_right": [
+    50.0,
+    68
+  ],
+  "center_circle_left": [
+    50.0,
+    24.85
+  ],
+  "center_circle_right": [
+    50.0,
+    43.15
+  ],
+  "near_penalty_mark": [
+    11,
+    34.0
+  ],
+  "near_goal_area_back_left": [
+    0,
+    24.84
+  ],
+  "near_goal_area_back_right": [
+    0,
+    43.16
+  ],
+  "near_goal_area_front_left": [
+    5.5,
+    24.84
+  ],
+  "near_goal_area_front_right": [
+    5.5,
+    43.16
+  ],
+  "near_penalty_area_back_left": [
+    0,
+    13.84
+  ],
+  "near_penalty_area_back_right": [
+    0,
+    54.16
+  ],
+  "near_penalty_area_front_left": [
+    16.5,
+    13.84
+  ],
+  "near_penalty_area_front_right": [
+    16.5,
+    54.16
+  ],
+  "far_penalty_mark": [
+    89,
+    34.0
+  ],
+  "far_goal_area_back_left": [
+    100,
+    24.84
+  ],
+  "far_goal_area_back_right": [
+    100,
+    43.16
+  ],
+  "far_goal_area_front_left": [
+    94.5,
+    24.84
+  ],
+  "far_goal_area_front_right": [
+    94.5,
+    43.16
+  ],
+  "far_penalty_area_back_left": [
+    100,
+    13.84
+  ],
+  "far_penalty_area_back_right": [
+    100,
+    54.16
+  ],
+  "far_penalty_area_front_left": [
+    83.5,
+    13.84
+  ],
+  "far_penalty_area_front_right": [
+    83.5,
+    54.16
+  ]
+}

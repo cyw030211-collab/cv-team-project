@@ -1,0 +1,12 @@
+{
+  "zoom_offset_s": 0.27,
+  "sync_events": [],
+  "same_capture": null,
+  "field_tolerance_m": 0.35,
+  "buffer_m": 2.0,
+  "zoom_world_polygon": null,
+  "tracklet_gap_s": 0.45,
+  "tracklet_long_gap_s": 2.0,
+  "association_gate_m": 1.2,
+  "measurement_std_m": {"wide": 0.55, "zoom": 0.35}
+}

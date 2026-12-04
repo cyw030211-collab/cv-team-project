@@ -1,0 +1,8 @@
+{
+  "scale": 1.0,
+  "offset_s": 0.0,
+  "event_residuals_s": [],
+  "verified_by_event": false,
+  "drift_estimated": false,
+  "source": "cli"
+}

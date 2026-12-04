@@ -1,0 +1,12 @@
+{
+  "length_m": 100,
+  "width_m": 68,
+  "goal_depth": 5.5,
+  "goal_width": 18.32,
+  "penalty_depth": 16.5,
+  "penalty_width": 40.32,
+  "center_circle_radius": 9.15,
+  "penalty_mark_distance": 11,
+  "dimensions_verified": true,
+  "extra_landmarks": {}
+}

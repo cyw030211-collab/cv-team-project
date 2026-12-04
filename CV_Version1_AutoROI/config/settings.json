@@ -1,0 +1,20 @@
+{
+  "model": "yolo11m.pt",
+  "imgsz": 1280,
+  "conf": 0.15,
+  "iou": 0.7,
+  "device": null,
+  "tracker": "config/bytetrack.yaml",
+  "cameras": {
+    "wide": {
+      "video": "input/wide.mp4",
+      "roi": "config/wide_roi.json",
+      "offset_seconds": 0.0
+    },
+    "zoom": {
+      "video": "input/zoom.MOV",
+      "roi": "config/zoom_roi.json",
+      "offset_seconds": 0.0
+    }
+  }
+}

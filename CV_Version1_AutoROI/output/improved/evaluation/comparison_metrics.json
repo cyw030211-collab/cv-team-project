@@ -1,0 +1,117 @@
+{
+  "baseline": {
+    "status": {
+      "measured": 11448,
+      "interpolated": 220,
+      "rejected": 305
+    },
+    "observed_global_ids": 105,
+    "correction_m": {
+      "median": 0.11197702755914314,
+      "p90": 0.3712037170440226,
+      "p95": 0.5591690692263563,
+      "p99": 3.87221941149261,
+      "max": 9.114442824066394
+    },
+    "raw_consecutive_jumps_m": {
+      "median": 0.08342126437052354,
+      "p90": 0.27821142209091687,
+      "p95": 0.3776408704938602,
+      "p99": 0.7897425555008475,
+      "max": 5.233644058365225
+    },
+    "speeds_over_9_mps": 0,
+    "track_length_rows": {
+      "median": 58.0,
+      "p90": 319.6,
+      "p95": 422.8,
+      "p99": 577.8799999999992,
+      "max": 613.0
+    },
+    "assigned_global_ids": 142,
+    "cross_camera_links": 18,
+    "zoom_offset_s": 0.27,
+    "mapped_local_ids": {
+      "wide": 95,
+      "zoom": 65
+    }
+  },
+  "improved": {
+    "status": {
+      "measured": 11781,
+      "interpolated": 1107,
+      "rejected": 5
+    },
+    "observed_global_ids": 84,
+    "correction_m": {
+      "median": 0.0884796221140831,
+      "p90": 0.27646834195388026,
+      "p95": 0.3611705840535658,
+      "p99": 0.5618417224437374,
+      "max": 2.2544754632206203
+    },
+    "raw_consecutive_jumps_m": {
+      "median": 0.05220009680673445,
+      "p90": 0.20465549698807514,
+      "p95": 0.2886466984862659,
+      "p99": 0.5453660708154736,
+      "max": 2.0383541916534744
+    },
+    "speeds_over_9_mps": 3,
+    "track_length_rows": {
+      "median": 40.0,
+      "p90": 571.6000000000005,
+      "p95": 644.0,
+      "p99": 644.0,
+      "max": 644.0
+    },
+    "assigned_global_ids": 140,
+    "cross_camera_links": 7,
+    "local_stitches": 25
+  },
+  "cameras": {
+    "wide": {
+      "raw_local_ids": 232,
+      "field_local_ids": 106,
+      "field_rows": 22803,
+      "team_observations": {
+        "Unknown": 22803
+      },
+      "rejected": {
+        "outside_soccer_field": 10597
+      },
+      "frames_without_detector_boxes": 0,
+      "frames_without_track_ids": 0,
+      "fps": 59.63692156342628,
+      "timestamp_fallback_frames": 0
+    },
+    "zoom": {
+      "raw_local_ids": 95,
+      "field_local_ids": 66,
+      "field_rows": 15897,
+      "team_observations": {
+        "Unknown": 14898,
+        "White": 999
+      },
+      "rejected": {
+        "outside_soccer_field": 4769
+      },
+      "frames_without_detector_boxes": 0,
+      "frames_without_track_ids": 0,
+      "fps": 30.0,
+      "timestamp_fallback_frames": 0
+    }
+  },
+  "calibration": "direct_field_lines",
+  "overlap_observations": 7354,
+  "camera_selection_duplicates": 6,
+  "sync": {
+    "scale": 1.0,
+    "offset_s": 0.0,
+    "event_residuals_s": [],
+    "verified_by_event": false,
+    "drift_estimated": false,
+    "source": "cli"
+  },
+  "ground_truth_metrics": "Unavailable: no surveyed point/person/detection ground truth"
+}
