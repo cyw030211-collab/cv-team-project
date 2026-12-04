@@ -10,6 +10,8 @@ import cv2
 import numpy as np
 
 from analysis import analyze
+from activity import baseline_frames, evaluate, stability
+from activity_reporting import render_activity, windows_csv
 from dataset import audit_sources, contains, load_dataset, load_json, resolve_zones
 from visualize import MovementMap, render_courts, render_heatmap, render_videos, source_review
 
@@ -81,8 +83,10 @@ def summarize(data, zones, result, options):
 
 def write_results(out,data,result,summary,options):
     csv_write(out/"zones_per_frame.csv",result["zones"])
-    csv_write(out/"clusters_per_frame.csv",result["clusters"],
-              ("frame","time_s","zone","cluster_id","observed_ids","conditional_min"))
+    cluster_fields = ("frame","time_s","zone","cluster_id","observed_ids","conditional_min")
+    if "activity_frames" in result:
+        cluster_fields += ("hull_m2","ellipse_m2","current_grid_m2","recent_grid_m2","global_ids","group_status")
+    csv_write(out/"clusters_per_frame.csv",result["clusters"],cluster_fields)
     csv_write(out/"basketball_per_frame.csv",result["courts"],("frame","time_s","zone","court_state","court_reason"))
     csv_write(out/"zone_summary.csv",[dict(row,both_half_state_counts=json.dumps(row["both_half_state_counts"])
                                           if row["both_half_state_counts"] is not None else None)
@@ -99,10 +103,39 @@ def write_results(out,data,result,summary,options):
         ("zone","x_min_m","y_min_m","cell_size_m","person_s","occupied_s"))
 
 
+def run_activity(out, data, zones, baseline, options, activities, display, mode, method):
+    result = evaluate(data,zones,baseline,options,activities)
+    summary = summarize(data,zones,result,options)
+    summary["activity"] = dict(settings=activities, display=method, **stability(result))
+    out.mkdir(parents=True)
+    write_results(out,data,result,summary,options)
+    csv_write(out/"activity_per_frame.csv",result["activity_frames"])
+    csv_write(out/"activity_events.csv",result["events"],("time_s","event","from_ids","to_ids","reason"))
+    csv_write(out/"activity_evidence.csv",windows_csv(result["windows"]),
+              ("frame","time_s","decision","reason","proposed_layout","proposal_reason"))
+    compare = mode == "compare"
+    if compare:
+        baseline_out = out/"baseline"
+        baseline_out.mkdir()
+        write_results(baseline_out,data,baseline,summarize(data,zones,baseline,options),options)
+        csv_write(baseline_out/"baseline_per_frame.csv",list(baseline_frames(baseline,data["fps"],data["start"])))
+    render_activity(display,result,baseline,data["fps"],options["grid_m"],out,method,compare,data["start"])
+    render_heatmap(display,result,out,options)
+    render_courts(display,result,out)
+    with (out/"analysis_summary.json").open("x",encoding="utf-8") as stream:
+        json.dump(summary,stream,ensure_ascii=False,indent=2)
+        stream.write("\n")
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-name",default="group_analysis_01")
     parser.add_argument("--config",type=Path)
+    parser.add_argument("--mode",choices=("baseline","activity","compare"),default="baseline")
+    parser.add_argument("--activity-config",type=Path)
+    parser.add_argument("--display",choices=("hull","ellipse","grid"),default="hull",
+                        help="Activity mode representation; compare normally uses hull on both sides.")
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*",args.run_name):
         parser.error("Use letters, digits, hyphens and underscores in --run-name")
@@ -116,6 +149,13 @@ def main():
     data = load_dataset(project/"output/improved")
     zones = resolve_zones(config,data["calibration"])
     result = analyze(data,zones,config["analysis"])
+    if args.mode != "baseline":
+        settings = load_json(args.activity_config or module/"activity_settings.json")
+        display = MovementMap(data,zones)
+        summary = run_activity(out,data,zones,result,config["analysis"],settings,display,args.mode,args.display)
+        print(out)
+        print(f"Analyzed {data['frame_count']} frames; {summary['valid_measured_rows']} measured rows")
+        return
     summary = summarize(data,zones,result,config["analysis"])
     out.mkdir(parents=True)
     write_results(out,data,result,summary,config["analysis"])

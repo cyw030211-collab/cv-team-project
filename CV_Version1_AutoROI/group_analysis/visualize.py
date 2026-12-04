@@ -73,12 +73,14 @@ class MovementMap:
     def grid_rectangle(self, gx, gy, size):
         return self.pixel((gx*size,gy*size)),self.pixel(((gx+1)*size,(gy+1)*size))
 
-    def view(self, view, method, size):
+    def view(self, view, method, size, group_colors=None):
         base = self.background.copy()
         visible = set()
         for row, people, hull, ellipse, cells in view["groups"]:
             number = int(row["cluster_id"].rsplit("-",1)[1])
             color = COLORS[(number - 1 + list(self.zones).index(row["zone"])) % len(COLORS)]
+            if group_colors and row["cluster_id"] in group_colors:
+                color = group_colors[row["cluster_id"]]
             layer = base.copy()
             if method == "grid":
                 for gx,gy in cells:
