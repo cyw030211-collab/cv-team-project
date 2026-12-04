@@ -1,0 +1,56 @@
+{
+  "coordinate_system": "Existing improved-map Homography ground plane, x/y metres",
+  "zones": [
+    {
+      "id": "soccer",
+      "name": "Football pitch",
+      "kind": "pitch",
+      "polygon": "calibration:regions.soccer",
+      "observations_validated": true,
+      "source": "output/improved/map/world_calibration.json"
+    },
+    {
+      "id": "track",
+      "name": "Running track",
+      "kind": "track",
+      "polygon": null,
+      "holes": [],
+      "observations_validated": false,
+      "source": "Surveyed boundaries and validated outside-pitch observations required"
+    },
+    {
+      "id": "basketball_1",
+      "name": "Basketball court 1",
+      "kind": "court",
+      "polygon": null,
+      "left": null,
+      "right": null,
+      "observations_validated": false,
+      "source": "Surveyed perimeter, half-court split and validated observations required"
+    },
+    {
+      "id": "basketball_2",
+      "name": "Basketball court 2",
+      "kind": "court",
+      "polygon": null,
+      "left": null,
+      "right": null,
+      "observations_validated": false,
+      "source": "Surveyed perimeter, half-court split and validated observations required"
+    }
+  ],
+  "analysis": {
+    "eps_m": 3,
+    "min_samples": 2,
+    "grid_m": 2,
+    "recent_s": 2,
+    "cluster_hold_s": 0.65,
+    "cluster_link_m": 4,
+    "court_window_s": 3,
+    "court_cross_gap_s": 0.3,
+    "court_cross_max_speed_mps": 9,
+    "court_two_half_fraction": 0.6,
+    "court_min_crossing_ids": 2,
+    "court_line_margin_m": 0.25
+  }
+}
