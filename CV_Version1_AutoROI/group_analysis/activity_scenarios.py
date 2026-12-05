@@ -107,8 +107,10 @@ def score(series,truth,layouts,warmup_s=10):
         if item["time_s"] < warmup_s:
             continue
         expected={physical:tag for physical,tag in labels.values()}
+        states = item.get("group_states")
         prediction = {labels[key_for(o)][0]:cluster for cluster,people in item["groups"].items()
-                      for o in people} if item["status"]=="confirmed" else {}
+                      if (states[cluster] if states is not None else item["status"])=="confirmed"
+                      for o in people}
         expected_pairs={pair for pair in combinations(sorted(expected),2)
                         if expected[pair[0]] is not None and expected[pair[0]]==expected[pair[1]]}
         predicted_pairs={pair for pair in combinations(sorted(prediction),2) if prediction[pair[0]]==prediction[pair[1]]}

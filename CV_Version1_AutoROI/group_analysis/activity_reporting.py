@@ -21,13 +21,17 @@ def group_color(name):
     return tuple(map(int,cv2.cvtColor(hsv,cv2.COLOR_HSV2BGR)[0,0]))
 
 
-def card(display, view, item, method, grid, width, height, baseline=False):
+def card(display, view, item, method, grid, width, height, baseline=False, heading=None):
     canvas = panel(width,height)
-    label(canvas,"BASELINE" if baseline else "TRAJECTORY ACTIVITY",(20,33),.8,thickness=2)
+    label(canvas,heading or ("BASELINE" if baseline else "TRAJECTORY ACTIVITY"),(20,33),.8,thickness=2)
     title = "One group for every inside-pitch ID" if baseline else LAYOUT[item["decision"]]
     label(canvas,title,(20,65),.62,INK if item["decision"]!="indeterminate" else COLORS[0],2)
     label(canvas,f'{item["time_s"]:05.2f} s  |  {method.upper()}',(20,96),.56,MUTED)
-    colors = {row["cluster_id"]:group_color(row["cluster_id"])
+    states = item.get("group_states")
+    palette = {name:group_color(name) if state=="confirmed" else (233,167,111)
+               for name,state in (states or {}).items()}
+    palette.update({name:(76,180,251) for name in item.get("candidates",{})})
+    colors = {row["cluster_id"]:palette.get(row["cluster_id"],group_color(row["cluster_id"]))
               for row,*_ in view["groups"] if row["zone"]=="soccer"}
     field = display.view(view,method,grid,colors)
     for person in item["uncertain"]:
@@ -37,6 +41,14 @@ def card(display, view, item, method, grid, width, height, baseline=False):
     lines = [(f'{row["cluster_id"]}  |  {present_counts(row)} observed IDs',colors[row["cluster_id"]])
              for row,*_ in view["groups"] if row["zone"]=="soccer"]
     caption = "Provisional groups" if item["status"]=="provisional" else "Observed group members"
+    if states is not None:
+        caption = "Confirmed / temporary hold / candidate"
+        suffix = {}
+        for name,state in states.items():
+            suffix[name] = "confirmed" if state=="confirmed" else "hold"
+        suffix.update({name:"candidate" for name in item.get("candidates",{})})
+        lines = [(f'{row["cluster_id"]}  {present_counts(row)}  [{suffix.get(row["cluster_id"],"")}]',
+                  colors[row["cluster_id"]]) for row,*_ in view["groups"] if row["zone"]=="soccer"]
     label(canvas,caption,(20,height-118),.50,MUTED)
     for i,(text,color) in enumerate(lines[:6]):
         x = 20 + (i%2)*(width//2)
@@ -72,10 +84,14 @@ def render_activity(display,result,base,fps,grid,out,method,compare,start):
 
 
 def windows_csv(windows):
-    return [dict(frame=w["frame"],time_s=w["time_s"],decision=w["decision"],reason=w["reason"],
+    records = [dict(frame=w["frame"],time_s=w["time_s"],decision=w["decision"],reason=w["reason"],
                  proposed_layout=w["proposed_layout"],proposal_reason=w["proposal_reason"],
                  window_s=w["window_s"],recent_ids=w["recent_ids"],eligible_ids=w["eligible_ids"],
                  support_edges=w["support_edges"],sync_verified=w["sync_verified"],
                  active_ids=" ".join(w["active_ids"]),
                  candidate_sizes=" ".join(map(str,w["candidate_sizes"])),
                  group_evidence=json.dumps(w["groups"]),pair_evidence=json.dumps(w["relations"])) for w in windows]
+    for record,w in zip(records,windows):
+        if "maintenance" in w:
+            record["maintenance_evidence"] = json.dumps(w["maintenance"])
+    return records

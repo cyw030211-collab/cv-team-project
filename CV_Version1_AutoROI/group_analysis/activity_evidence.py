@@ -25,10 +25,23 @@ class Proposal:
     layout: str
     reason: str
     evidence: dict
+    candidates: object = None
 
     @property
     def supported(self):
         return self.layout != "indeterminate"
+
+
+@dataclass
+class CandidateSnapshot:
+    """Evidence for maintenance retained separately from the global proposal."""
+    components: tuple
+    coverage: float
+    relations: dict
+    local_layouts: tuple
+    complete_groups: tuple = ()
+    complete_layout: str = "indeterminate"
+    complete_reason: str = ""
 
 
 class EvidenceWindow:
@@ -73,7 +86,7 @@ class EvidenceWindow:
                 del self.last[key]
         return batch
 
-    def propose(self, midpoint, length):
+    def propose(self, midpoint, length, *, capture_candidates=False):
         cfg = self.cfg
         step = cfg["update_s"]
         batches = [batch for _, batch in self.bins]
@@ -87,8 +100,20 @@ class EvidenceWindow:
         evidence = dict(window_s=len(batches)*step, recent_ids=len(recent), eligible_ids=len(keys),
                         support_edges=0, candidate_sizes=[], relations=[], groups=[], sync_verified=self.sync_verified)
 
+        candidates = None
+        coverage_ok = True
+
+        def outcome(groups, layout, reason):
+            if candidates is not None:
+                candidates.complete_groups = groups
+                candidates.complete_layout = layout
+                candidates.complete_reason = reason
+            if not coverage_ok:
+                return Proposal((), "indeterminate", "too_many_unassociated_trajectories", evidence, candidates)
+            return Proposal(groups, layout, reason, evidence, candidates)
+
         def unknown(reason):
-            return Proposal((), "indeterminate", reason, evidence)
+            return outcome((), "indeterminate", reason)
 
         if len(batches)*step < cfg["min_history_s"] - 1e-8:
             return unknown("warmup")
@@ -129,8 +154,17 @@ class EvidenceWindow:
         evidence["candidate_sizes"] = sorted(map(len,groups),reverse=True)
         if not groups:
             return unknown("no_supported_component")
-        if sum(map(len,groups))/len(keys) < cfg["min_grouped_fraction"]:
+        coverage = sum(map(len,groups))/len(keys)
+        coverage_ok = coverage >= cfg["min_grouped_fraction"]
+        if not coverage_ok and not capture_candidates:
             return unknown("too_many_unassociated_trajectories")
+        if capture_candidates:
+            raw = tuple(frozenset(keys[i] for i in group) for group in groups)
+            local = [
+                single_layout(layout_evidence(pos,cam,g,midpoint,step,cfg,self.sync_verified),length,cfg)[0]
+                for g in groups
+            ]
+            candidates = CandidateSnapshot(raw,coverage,{},tuple(local))
 
         # Merge strongly interacting components; require reliable separation of the remainder.
         while len(groups) > 1:
@@ -138,6 +172,8 @@ class EvidenceWindow:
             relations = [(a,b,relationship(geometry[a],geometry[b],cfg,self.sync_verified))
                          for a,b in combinations(range(len(groups)),2)]
             evidence["relations"].extend(r for _,_,r in relations)
+            if candidates is not None and not candidates.relations:
+                candidates.relations = {(a,b):r for a,b,r in relations}
             interacting = [(a,b) for a,b,r in relations if r["integrated"]]
             if not interacting:
                 if not all(r["independent"] for _,_,r in relations):
@@ -151,20 +187,23 @@ class EvidenceWindow:
         evidence["groups"] = summaries
         member_groups = tuple(frozenset(keys[i] for i in group) for group in groups)
         if len(groups) == 1:
-            item = summaries[0]
-            if max(item["left_fraction"],item["right_fraction"]) >= cfg["half_residence_fraction"]:
-                return Proposal(member_groups,"one_half","persistent_half_residence",evidence)
-            if item["span_m"] >= length*cfg["full_span_fraction"] and item["crossing_ids"] >= cfg["min_crossing_ids"]:
-                return Proposal(member_groups,"whole_pitch","shared_territory_and_center_crossings",evidence)
-            return Proposal(member_groups,"indeterminate","single_component_court_use_unclear",evidence)
+            return outcome(member_groups,*single_layout(summaries[0],length,cfg))
         if len(groups) == 2 and (
             (summaries[0]["left_fraction"] >= cfg["half_residence_fraction"] and
              summaries[1]["right_fraction"] >= cfg["half_residence_fraction"]) or
             (summaries[1]["left_fraction"] >= cfg["half_residence_fraction"] and
              summaries[0]["right_fraction"] >= cfg["half_residence_fraction"])
         ):
-            return Proposal(member_groups,"split_halves","separated_opposing_half_residence",evidence)
-        return Proposal(member_groups,"multiple_regions","separated_activity_footprints",evidence)
+            return outcome(member_groups,"split_halves","separated_opposing_half_residence")
+        return outcome(member_groups,"multiple_regions","separated_activity_footprints")
+
+
+def single_layout(summary,length,cfg):
+    if max(summary["left_fraction"],summary["right_fraction"]) >= cfg["half_residence_fraction"]:
+        return "one_half","persistent_half_residence"
+    if summary["span_m"] >= length*cfg["full_span_fraction"] and summary["crossing_ids"] >= cfg["min_crossing_ids"]:
+        return "whole_pitch","shared_territory_and_center_crossings"
+    return "indeterminate","single_component_court_use_unclear"
 
 
 def footprint(points, size):

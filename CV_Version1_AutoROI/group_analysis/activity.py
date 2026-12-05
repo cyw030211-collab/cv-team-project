@@ -127,14 +127,18 @@ def validate_settings(cfg,fps):
     return n
 
 
-def decisions(data,pitch_views,zone,cfg):
+def decisions(data,pitch_views,zone,cfg,policy=None):
     """Yield immutable output snapshots. No past frames are relabelled."""
     stride = validate_settings(cfg,data["fps"])
     bbox = zone["contour"]
     mid, length = (float(bbox[:,0].min()+bbox[:,0].max())/2,float(np.ptp(bbox[:,0])))
     sync = data["mapping"]["sync"]["verified_by_event"]
+    if policy is not None:
+        from activity_stability import StableDecisions
+        cfg = dict(cfg,min_grouped_fraction=policy.birth_fraction)
     history = EvidenceWindow(cfg,sync)
     tracker = Lifecycle(cfg)
+    controller = StableDecisions(cfg,policy,tracker) if policy is not None else None
     windows = []
     decision, reason = "indeterminate","warmup"
     for frame,people in enumerate(pitch_views):
@@ -142,12 +146,21 @@ def decisions(data,pitch_views,zone,cfg):
         history.add_frame(people,data["ambiguity"].get(frame,set()))
         if (frame+1)%stride == 0:
             current = history.add_bin(t)
-            proposal = history.propose(mid,length)
-            decision,reason = tracker.tick(t,proposal,set(current))
-            windows.append(dict(frame=frame,time_s=t,decision=decision,reason=reason,
-                                proposed_layout=proposal.layout,proposal_reason=proposal.reason,
-                                active_ids=list(tracker.active),**proposal.evidence))
+            proposal = history.propose(mid,length,capture_candidates=controller is not None)
+            engine = controller if controller else tracker
+            decision,reason = engine.tick(t,proposal,set(current))
+            entry = dict(frame=frame,time_s=t,decision=decision,reason=reason,
+                         proposed_layout=proposal.layout,proposal_reason=proposal.reason,
+                         active_ids=list(tracker.active),**proposal.evidence)
+            if controller:
+                entry["maintenance"] = controller.evidence
+            windows.append(entry)
         assigned = {}
+        candidates = {}
+        candidate_owners = {}
+        if controller:
+            for name,keys in controller.candidates.items():
+                candidate_owners.update(dict.fromkeys(keys,name))
         current_owners = {}
         for name,group in tracker.active.items():
             current_owners.update(dict.fromkeys(group.members,name))
@@ -162,18 +175,23 @@ def decisions(data,pitch_views,zone,cfg):
             name = current_owners.get(key)
             if name and not invalid:
                 assigned.setdefault(name,[]).append(person)
-            elif invalid or decision == "indeterminate" or last is None or key not in history.eligible:
+            elif not invalid and key in candidate_owners:
+                candidates.setdefault(candidate_owners[key],[]).append(person)
+            elif invalid or (not controller and decision == "indeterminate") or last is None or key not in history.eligible:
                 uncertain.append(person)
             else:
                 individual.append(person)
         status = "provisional" if decision == "indeterminate" else "confirmed"
-        yield dict(frame=frame,time_s=t,decision=decision,reason=reason,groups=assigned,status=status,
-                   uncertain=uncertain,individual=individual,events=tracker.events,windows=windows)
+        item = dict(frame=frame,time_s=t,decision=decision,reason=reason,groups=assigned,status=status,
+                    uncertain=uncertain,individual=individual,events=tracker.events,windows=windows)
+        if controller:
+            item.update(group_states={name:controller.states[name] for name in assigned},candidates=candidates)
+        yield item
 
 
-def evaluate(data,zones,base,options,cfg):
+def evaluate(data,zones,base,options,cfg,policy=None):
     pitch = [view["assigned"].get("soccer",[]) for view in base["views"]]
-    results = [*decisions(data,pitch,zones["soccer"],cfg)]
+    results = list(decisions(data,pitch,zones["soccer"],cfg,policy))
     tracks = {key:value for key,value in base["tracks"].items() if value[0] != "soccer"}
     views,cluster_rows,frame_rows = [],[],[]
     size = options["grid_m"]
@@ -181,38 +199,50 @@ def evaluate(data,zones,base,options,cfg):
         frame,t = item["frame"],item["time_s"]
         weight = min(1/data["fps"],max(0,data["end"]-t))
         shapes = [g for g in original["groups"] if g[0]["zone"] != "soccer"]
-        for name,people in item["groups"].items():
+        candidates = item.get("candidates",{})
+        for name,people in (item["groups"] | candidates).items():
             center,hull,ellipse,hull_area,ellipse_area = shape_metrics(people)
             ids = {key_for(o) for o in people}
-            if name not in tracks:
-                tracks[name] = ("soccer",Track(name,t,t,center,ids))
-            track = tracks[name][1]
             cells = {cell(o.xy,size) for o in people}
-            track.update(t,weight,center,ids,cells,options["recent_s"])
+            recent_cells, observed_s, span_s = cells, 0., 0.
+            if name not in candidates:
+                if name not in tracks:
+                    tracks[name] = ("soccer",Track(name,t,t,center,ids))
+                track = tracks[name][1]
+                track.update(t,weight,center,ids,cells,options["recent_s"])
+                recent_cells, observed_s = track.cells, track.observed_s
+                span_s = t-track.first_s+weight
             low,nominal,ambiguous = possible_people(people,data["ambiguity"].get(frame,set()))
             row = dict(frame=frame,time_s=t,zone="soccer",cluster_id=name,observed_ids=nominal,
                        conditional_min=low,possible_duplicate_pairs=ambiguous,
                        center_x_m=float(center[0]),center_y_m=float(center[1]),
                        hull_m2=hull_area,ellipse_m2=ellipse_area,
-                       current_grid_cells=len(cells),recent_grid_cells=len(track.cells),
-                       recent_grid_m2=len(track.cells)*size*size,
-                       observed_s=track.observed_s,span_s=t-track.first_s+weight,
+                       current_grid_cells=len(cells),recent_grid_cells=len(recent_cells),
+                       recent_grid_m2=len(recent_cells)*size*size,
+                       observed_s=observed_s,span_s=span_s,
                        global_ids=" ".join(str(o.global_id) for o in people))
-            shapes.append((row,people,hull,ellipse,tuple(track.cells)))
+            shapes.append((row,people,hull,ellipse,tuple(recent_cells)))
         decision = frame_record(item)
-        if (sum(len(v) for v in item["groups"].values())+len(item["uncertain"])+len(item["individual"])
+        if (sum(len(v) for v in item["groups"].values())+sum(len(v) for v in candidates.values())
+                +len(item["uncertain"])+len(item["individual"])
                 != len(pitch[frame])):
             raise ValueError(f"Unreconciled soccer observations at frame {frame}")
         frame_rows.append(decision)
         views.append(dict(original,groups=shapes))
         for row,*_ in shapes:
-            cluster_rows.append(dict(row,current_grid_m2=row["current_grid_cells"]*size*size,
-                                     group_status=item["status"] if row["zone"]=="soccer" else "baseline_zone"))
+            name=row["cluster_id"]
+            if row["zone"]!="soccer":
+                state="baseline_zone"
+            else:
+                state="unconfirmed" if name in candidates else item.get("group_states",{}).get(name,item["status"])
+            cluster_rows.append(dict(row,current_grid_m2=row["current_grid_cells"]*size*size,group_status=state))
     zone_rows = []
     for row in base["zones"]:
         if row["zone"] == "soccer" and row["available"]:
             item = results[row["frame"]]
-            row = dict(row,cluster_count=len(item["groups"]),unclustered=len(item["individual"])+len(item["uncertain"]))
+            unclustered = len(item["individual"])+len(item["uncertain"])
+            unclustered += sum(len(group) for group in item.get("candidates",{}).values())
+            row = dict(row,cluster_count=len(item["groups"]),unclustered=unclustered)
         zone_rows.append(row)
     return dict(base,views=views,clusters=cluster_rows,zones=zone_rows,tracks=tracks,
                 activity_frames=frame_rows,activity_detail=results,
@@ -220,12 +250,21 @@ def evaluate(data,zones,base,options,cfg):
 
 
 def frame_record(item):
-    return dict(frame=item["frame"],time_s=item["time_s"],layout=item["decision"],reason=item["reason"],
-                confirmed_groups=len(item["groups"]) if item["status"]=="confirmed" else 0,
-                displayed_groups=len(item["groups"]), id_members=";".join(
+    states=item.get("group_states")
+    confirmed=(sum(s=="confirmed" for s in states.values()) if states is not None else
+               len(item["groups"]) if item["status"]=="confirmed" else 0)
+    record=dict(frame=item["frame"],time_s=item["time_s"],layout=item["decision"],reason=item["reason"],
+                confirmed_groups=confirmed,displayed_groups=len(item["groups"]), id_members=";".join(
                     f'{k}:'+' '.join(str(o.global_id) for o in v) for k,v in sorted(item["groups"].items())),
                 individuals=" ".join(str(o.global_id) for o in item["individual"]),
                 uncertain=" ".join(str(o.global_id) for o in item["uncertain"]))
+    if states is not None:
+        record.update(group_states=";".join(f"{k}:{v}" for k,v in sorted(states.items())),
+                      temporary_groups=sum(v=="temporarily_retained" for v in states.values()),
+                      unconfirmed_candidates=len(item["candidates"]),
+                      candidate_members=";".join(f'{k}:'+' '.join(str(o.global_id) for o in people)
+                                                 for k,people in sorted(item["candidates"].items())))
+    return record
 
 
 def baseline_frames(base,fps,start):

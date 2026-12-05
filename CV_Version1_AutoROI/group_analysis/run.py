@@ -4,6 +4,7 @@ import csv
 import json
 import re
 from collections import Counter
+from dataclasses import asdict
 from pathlib import Path
 
 import cv2
@@ -12,6 +13,7 @@ import numpy as np
 from analysis import analyze
 from activity import baseline_frames, evaluate, stability
 from activity_reporting import render_activity, windows_csv
+from activity_stability import VARIANTS, policy_for
 from dataset import audit_sources, contains, load_dataset, load_json, resolve_zones
 from visualize import MovementMap, render_courts, render_heatmap, render_videos, source_review
 
@@ -103,10 +105,12 @@ def write_results(out,data,result,summary,options):
         ("zone","x_min_m","y_min_m","cell_size_m","person_s","occupied_s"))
 
 
-def run_activity(out, data, zones, baseline, options, activities, display, mode, method):
-    result = evaluate(data,zones,baseline,options,activities)
+def run_activity(out, data, zones, baseline, options, activities, display, mode, method, policy=None):
+    result = evaluate(data,zones,baseline,options,activities,policy)
     summary = summarize(data,zones,result,options)
     summary["activity"] = dict(settings=activities, display=method, **stability(result))
+    if policy is not None:
+        summary["activity"]["maintenance_policy"] = asdict(policy)
     out.mkdir(parents=True)
     write_results(out,data,result,summary,options)
     csv_write(out/"activity_per_frame.csv",result["activity_frames"])
@@ -134,6 +138,8 @@ def main():
     parser.add_argument("--config",type=Path)
     parser.add_argument("--mode",choices=("baseline","activity","compare"),default="baseline")
     parser.add_argument("--activity-config",type=Path)
+    parser.add_argument("--stability",choices=VARIANTS,default="activity")
+    parser.add_argument("--stability-config",type=Path)
     parser.add_argument("--display",choices=("hull","ellipse","grid"),default="hull",
                         help="Activity mode representation; compare normally uses hull on both sides.")
     args = parser.parse_args()
@@ -152,7 +158,8 @@ def main():
     if args.mode != "baseline":
         settings = load_json(args.activity_config or module/"activity_settings.json")
         display = MovementMap(data,zones)
-        summary = run_activity(out,data,zones,result,config["analysis"],settings,display,args.mode,args.display)
+        policy = policy_for(args.stability,load_json(args.stability_config))
+        summary = run_activity(out,data,zones,result,config["analysis"],settings,display,args.mode,args.display,policy)
         print(out)
         print(f"Analyzed {data['frame_count']} frames; {summary['valid_measured_rows']} measured rows")
         return
