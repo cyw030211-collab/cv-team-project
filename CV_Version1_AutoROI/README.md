@@ -94,7 +94,22 @@ python src/main.py --camera both --improved --model yolo11m.pt --imgsz 1600 --co
 python src/improved_map.py --track-source improved --appearance
 ~~~
 
-ByteTrack의 임계값은 config/bytetrack.yaml에서 조정한다. --tracker로 별도 ByteTrack 설정이나 Ultralytics와 호환되는 BoT-SORT YAML 경로를 지정한다. 해상도, 모델, 전처리, 트래커 비교 시 한 번에 한 요인만 바꾸고 결과를 보존한다. 이 구현에서 타일 추론과 Re-ID 임베딩 추출은 제공하지 않는다. 라벨·측량 데이터 없이 mAP, ID 정확도, 실제 위치 정확도를 산출하지 않는다.
+ByteTrack의 임계값은 config/bytetrack.yaml에서 조정한다. --tracker로 별도 ByteTrack 설정이나 Ultralytics와 호환되는 BoT-SORT YAML 경로를 지정한다. 해상도, 모델, 전처리, 트래커 비교 시 한 번에 한 요인만 바꾸고 결과를 보존한다. 사람 검출·추적 단계에서 타일 추론과 Re-ID 임베딩 추출은 제공하지 않는다. 라벨·측량 데이터 없이 mAP, ID 정확도, 실제 위치 정확도를 산출하지 않는다.
+
+### 축구공 검출
+
+저장소 루트에서 이번 Wide·Zoom 사람 검출 및 지도 결과를 입력으로 실행한다.
+
+```powershell
+python CV_Version1_AutoROI/src/ball_detection.py --detections outputs/zoom_wide_detection --output outputs/zoom_wide_detection/ball
+```
+
+사람 검출 때 사용한 원본의 축구장 영역을 겹치는 두 부분으로 잘라 YOLO11m의 스포츠공
+클래스를 검출한다. 각 카메라의 사람 검출 영상에 공 후보를 표시하고, 원본 프레임 번호,
+영상 시각, 동기화 기준 시각, 원본 픽셀 좌표, 신뢰도를 별도 CSV에 저장한다.
+기본값은 신뢰도 0.18, 두 프레임마다 한 번 추론이다.
+운동장 경계에서 12픽셀보다 멀리 벗어난 공 후보는 제외한다. 공 좌표는 원본 영상의
+픽셀 기준으로 기록한다.
 
 ### 테스트
 

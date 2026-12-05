@@ -1,0 +1,13 @@
+{
+  "min_people": 3,
+  "min_history_s": 3.0,
+  "confirm_s": 2.0,
+  "hold_s": 3.0,
+  "pending_gap_s": 0.3,
+  "min_moving_people": 2,
+  "min_extent_m": 6.0,
+  "max_parallel_fraction": 0.7,
+  "parallel_alignment": 0.85,
+  "id_jaccard": 0.33,
+  "base_score": 0.55
+}

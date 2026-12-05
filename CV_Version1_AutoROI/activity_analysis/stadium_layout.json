@@ -1,0 +1,13 @@
+{
+  "source": "outputs/last_stadium_full/manifest.json:stadium_layout",
+  "display_only": true,
+  "bounds_source": "Reference-marked court and track edges in back2 and front2 frames, projected from the pitch calibration. Dimensions are approximate.",
+  "track": {
+    "straight_centers_x_m": [14, 88],
+    "center_y_m": 34,
+    "inner_radii_m": [38, 38],
+    "outer_radii_m": [48, 48],
+    "lanes": 8
+  },
+  "basketball": [[-21, -5, 16, 52], [104.5, 120.4, 19.5, 48.3]]
+}
