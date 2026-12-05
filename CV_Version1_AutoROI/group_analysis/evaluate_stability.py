@@ -116,6 +116,8 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-name",default="group_activity_stability_01")
     parser.add_argument("--display",choices=("hull","ellipse","grid"),default="hull")
+    parser.add_argument("--reference-run",type=Path,
+                        help="Existing baseline run with activity_per_frame.csv for an optional replay check")
     args=parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*",args.run_name):
         parser.error("Use a new simple run name")
@@ -125,14 +127,17 @@ def main():
     if output.exists():
         parser.error(f"Output exists: {output}")
     cv2.setNumThreads(2)
-    archive=project/"runs/group_activity_compare_01"
     source=project/"output/improved"
-    protected=[archive/"activity_per_frame.csv",archive/"activity_evidence.csv",
-               project/"runs/group_activity_diagnostics_01/results/summary.json",
-               module/"activity_settings.json",module/"zones.json",
+    protected=[module/"activity_settings.json",module/"activity_stability_settings.json",module/"zones.json",
                *(source/"map"/name for name in ("final_tracks.csv","world_calibration.json","global_id_mapping.json",
                                                "field_map.png","field_map_config.json")),
-               source/"merged/ambiguous_matches.csv"]
+               source/"merged/ambiguous_matches.csv",source/"merged/duplicate_tracks.csv"]
+    reference=None
+    if args.reference_run:
+        reference=args.reference_run/"activity_per_frame.csv"
+        if not reference.is_file():
+            parser.error(f"Missing reference CSV: {reference}")
+        protected.append(reference)
     before={p:sha(p) for p in protected}
     settings=load_json(module/"activity_stability_settings.json")
     cfg=load_json(module/"activity_settings.json")
@@ -154,13 +159,14 @@ def main():
         events.extend(dict(variant=variant,**e) for e in result["events"])
         print(f"Actual data checked: {variant}",flush=True)
 
-    with (archive/"activity_per_frame.csv").open(encoding="utf-8-sig",newline="") as file:
-        stored=list(csv.DictReader(file))
-    replay=results["activity"]["activity_frames"]
-    if len(replay)!=len(stored) or not all(
-        all(str(value)==original[key] for key,value in row.items()) for row,original in zip(replay,stored)
-    ):
-        raise ValueError("Original activity decisions differ from the archived run")
+    if reference is not None:
+        with reference.open(encoding="utf-8-sig",newline="") as file:
+            stored=list(csv.DictReader(file))
+        replay=results["activity"]["activity_frames"]
+        if len(replay)!=len(stored) or not all(
+            all(str(value)==original.get(key) for key,value in row.items()) for row,original in zip(replay,stored)
+        ):
+            raise ValueError("Original activity decisions differ from the archived run")
 
     output.mkdir(parents=True)
     csv_write(output/"real_frames.csv",frames)

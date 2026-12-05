@@ -2,16 +2,48 @@
 
 팀원 파이프라인의 `output/improved`에 저장된 결과를 읽어 공간적 이용 집단 후보를 분석합니다. 시간축은 저장된 맵 설정을 따릅니다. 이 실행에서 카메라 간 오프셋을 추정하거나 기존 추적 결과를 재처리하지 않습니다.
 
-## 실행
+## 재현 실행
 
-`CV_Version1_AutoROI`에서 PowerShell로 실행합니다.
+Windows PowerShell에서 저장소를 내려받고 Python 3.11 전용 가상환경을 만듭니다. 검증 환경은 **Python 3.11.9 64비트**, **NumPy 2.4.6**, **SciPy 1.17.1**, **OpenCV 4.14.0.94**였습니다. Python Launcher로 3.11을 선택할 수 없다면 설치된 Python 3.11의 `python.exe` 경로로 가상환경 생성 명령을 실행합니다. 군집 분석에는 GPU, 원본 영상, YOLO 모델 가중치가 필요하지 않습니다.
 
 ```powershell
-.\.venv\Scripts\python.exe -B .\group_analysis\run.py --run-name group_analysis_02
+git clone --branch feat/group-analysis --single-branch https://github.com/cyw030211-collab/cv-team-project.git
+Set-Location .\cv-team-project\CV_Version1_AutoROI
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r .\group_analysis\requirements.txt
+.\.venv\Scripts\python.exe -m pip check
 .\.venv\Scripts\python.exe -B -m unittest discover -s .\group_analysis -p 'test_*.py' -v
+.\.venv\Scripts\python.exe -B -m unittest discover -s .\tests -p 'test_*.py' -v
 ```
 
-실행 결과는 새 `runs/<이름>/`에 기록됩니다. 이미 사용한 이름은 거부합니다. 프로젝트에 설치된 NumPy, SciPy, OpenCV를 사용합니다.
+### 필요한 저장 데이터
+
+아래 파일은 모두 이 브랜치에 이미 들어 있습니다. 경로는 `CV_Version1_AutoROI` 기준입니다.
+
+- `output/improved/map/`의 `final_tracks.csv`, `global_id_mapping.json`, `world_calibration.json`, `field_map_config.json`, `field_map.png`
+- `output/improved/merged/`의 `ambiguous_matches.csv`, `duplicate_tracks.csv`
+- `group_analysis/`의 `zones.json`, `activity_settings.json`, `activity_stability_settings.json`
+- 단독 실행의 카메라별 원천 관측 감사에도 `output/improved/wide/`의 `wide_raw_tracks.csv`, `wide_roi_used.json`, `output/improved/zoom/`의 `zoom_raw_tracks.csv`, `zoom_roi_used.json`, `output/improved/world_tracks/`의 `wide_rejected_tracks.csv`, `zoom_rejected_tracks.csv`를 씁니다.
+
+### 결합 모드에서 MAP 생성
+
+시공간 군집 분석, 부분 판정, 히스테리시스를 적용하고 Convex Hull로 표시합니다. 한 번 사용한 실행 이름은 새 이름으로 바꾸세요.
+
+```powershell
+.\.venv\Scripts\python.exe -B .\group_analysis\run.py --mode activity --stability combined --display hull --run-name group_activity_team_01
+Start-Process .\runs\group_activity_team_01\activity_map.mp4
+```
+
+`runs/group_activity_team_01/`에 `activity_map.mp4`, `activity_per_frame.csv`(판정과 구성원), `activity_events.csv`, `activity_evidence.csv`가 저장됩니다.
+
+과거 실험의 `combined_activity_map.mp4`와 같은 제목·구성의 영상과 네 정책의 비교도 저장소 파일만으로 생성할 수 있습니다.
+
+```powershell
+.\.venv\Scripts\python.exe -B .\group_analysis\evaluate_stability.py --display hull --run-name group_activity_team_compare_01
+Start-Process .\runs\group_activity_team_compare_01\combined_activity_map.mp4
+```
+
+`runs/group_activity_team_compare_01/`에서 `combined_activity_map.mp4`, `four_policy_comparison.mp4`, `real_frames.csv`, `real_windows.csv`, `real_events.csv`를 확인할 수 있습니다. 기본 입력에서 결합 모드는 **619프레임(20fps)**, **전체 판단 보류 579프레임**, **전체 보류 중 두 군집을 부분 확정한 10프레임**이 재현 기준입니다. 인코더가 다르면 MP4 해시가 달라질 수 있으며, 재현 여부는 프레임별 판정·구성원과 관계 근거 CSV로 비교합니다. 이전 기준선의 `activity_per_frame.csv`가 있는 경우 `--reference-run <기존 실행 폴더>`를 붙이면 `activity` 모드의 기존 기록과도 대조합니다.
 
 ## 구역과 관측 범위
 
