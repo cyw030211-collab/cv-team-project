@@ -8,11 +8,15 @@
   "cameras": {
     "wide": {
       "video": "input/wide.mp4",
+      "background": "input/wide_back.png",
+      "fence_polygon_normalized": [[0, 0.26], [1, 0.28], [1, 0.72], [0, 0.69]],
       "roi": "config/wide_roi.json",
       "offset_seconds": 0.0
     },
     "zoom": {
       "video": "input/zoom.mp4",
+      "background": "input/zoom_back.png",
+      "fence_polygon_normalized": [[0, 0.43], [1, 0.40], [1, 1], [0, 1]],
       "roi": "config/zoom_roi.json",
       "offset_seconds": 0.0
     }

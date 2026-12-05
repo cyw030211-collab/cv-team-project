@@ -6,6 +6,7 @@ from contextlib import ExitStack
 import cv2
 from data_logger import csv_writer, save_json, STATS
 from detector import create_model, track_frame
+from occlusion import OcclusionOverlay
 from png_io import save_png
 from tracker import extract_tracks
 from roi_filter import classify, draw_regions
@@ -50,6 +51,13 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
         ok, frame = cap.read()
         if not ok: raise RuntimeError('Empty video')
         h,w = frame.shape[:2]
+        occlusion = None
+        if cfg.get('background') and cfg.get('fence_polygon_normalized'):
+            background = ROOT / cfg['background']
+            if background.is_file():
+                occlusion = OcclusionOverlay(background, frame.shape, cfg['fence_polygon_normalized'])
+            else:
+                print(f'{camera}: background unavailable ({background}); occlusion overlay disabled', flush=True)
         if roi and (roi['image_width'],roi['image_height']) != (w,h):
             raise ValueError('ROI resolution differs from video resolution')
         save_png(out / f'{camera}_reference.png', frame)
@@ -93,7 +101,8 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
                 stats.writerow(dict(frame_id=frame_id,timestamp=ts,sync_timestamp=ts+offset,
                     detections=len(result.boxes) if result.boxes is not None else 0,tracked=len(rows),kept=len(selected),
                     mean_confidence=sum(r['confidence'] for r in selected)/len(selected) if selected else ''))
-                img=vis.draw(frame,selected,roi,camera,frame_id,ts)
+                display = occlusion.draw_rows(frame, rows, selected, roi, ts) if occlusion else selected
+                img=vis.draw(frame,display,roi,camera,frame_id,ts)
                 writer.write(img)
                 frame_id+=1
                 processed+=1

@@ -14,7 +14,7 @@ from trajectory_filter import smooth
 
 
 class ImprovedTests(unittest.TestCase):
-    def test_overlap_follows_motion_across_roi_and_recovers_ids_after_split(self):
+    def test_overlap_waits_for_three_observations_then_reuses_ids(self):
         mapping = {'zoom_a':1, 'zoom_b':2, 'zoom_c':3, 'wide_a':1, 'zoom_noise':4}
 
         def observation(frame, key, x, roi_distance=1.):
@@ -27,18 +27,24 @@ class ImprovedTests(unittest.TestCase):
         rows += [observation(i,'wide_a',4.+i/20,-1.) for i in range(18,42)]
         rows += [observation(20,'zoom_noise',5.1)]
         rows += [observation(i,'zoom_a',6.-(i-42)*.2,-.1) for i in range(42,52)]
-        rows += [observation(i,'zoom_c',6.+(i-42)*.2,-.1) for i in range(42,52)]
+        # The first observation jumps outside the gate, then settles near the split.
+        rows += [observation(42,'zoom_c',7.5,-.1)]
+        rows += [observation(i,'zoom_c',5.9+(i-43)*.2,-.1) for i in range(43,53)]
         measured = [dict(frame=round(r['t']*20),timestamp=r['t'],global_id=mapping[r['key']],
                          x_raw=r['x'],y_raw=r['y'],x_m=r['x'],y_m=r['y'],status='measured')
                     for r in rows]
-        final = retain_overlapping_tracks(measured,measured,rows,mapping,0,20,52)
+        final = retain_overlapping_tracks(measured,measured,rows,mapping,0,20,53)
         hidden = [r for r in final if r['status']=='occluded_overlap']
-        self.assertEqual([r['frame'] for r in hidden],list(range(8,42)))
+        self.assertEqual([r['frame'] for r in hidden],list(range(8,45)))
         self.assertTrue(all(r['global_id']==2 and r['occluded_by']==1 for r in hidden))
-        self.assertAlmostEqual(hidden[-1]['x_m'],6.05)
-        self.assertFalse(any(r['global_id']==4 for r in final))
-        self.assertEqual({(r['recovered_from'],r['global_id']) for r in final if r['frame']==45},
-                         {(3,1),(1,2)})
+        self.assertAlmostEqual(next(r['x_m'] for r in hidden if r['frame']==41),6.05)
+        self.assertFalse(any(r['global_id'] in {3,4} for r in final))
+        split = [r for r in final if r['frame']==45]
+        self.assertEqual(len(split),2)
+        self.assertEqual(len({r['x_m'] for r in split}),2)
+        self.assertTrue(all(r['status']=='measured' and 'overlap_ids' not in r for r in split))
+        self.assertEqual({(r['recovered_from'],r['global_id']) for r in split if 'recovered_from' in r},
+                         {(3,2)})
 
     def test_confirmed_occlusion_keeps_id_and_unconfirmed_gap_stays_empty(self):
         rows = [dict(frame=i,timestamp=i/20,global_id=7,x_raw=i/20,y_raw=2.,local_key=key)

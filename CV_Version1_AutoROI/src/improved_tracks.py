@@ -1,6 +1,7 @@
 """Reprocess legacy pixel tracks with a shared world ROI and auditable matching."""
 import csv
 from collections import defaultdict
+from functools import lru_cache
 
 import cv2
 import numpy as np
@@ -96,8 +97,9 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
         raise ValueError(f'{cam}: expected original decoded image pixels')
     stats = read_csv(folder / 'detection_stats.csv')
     scale, offset = (sync['scale'],sync['offset_s']) if cam=='zoom' else (1.,0.)
-    times = {int(r['frame_id']):float(r['timestamp'])*scale+offset for r in stats}
-    if not times or not np.isfinite(list(times.values())).all() or np.any(np.diff(list(times.values())) <= 0):
+    times = dict(sorted((int(r['frame_id']),float(r['timestamp'])*scale+offset) for r in stats))
+    if (not times or len(times)!=len(stats) or not np.isfinite(list(times.values())).all()
+            or np.any(np.diff(list(times.values()))<=0)):
         raise ValueError(f'{cam}: invalid frame timestamps')
     H = np.asarray(cal[f'H_{cam}_to_world'])
     L,W = cal['soccer_dimensions_m']
@@ -107,16 +109,17 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
     rows,rejected = [],[]
     for r in read_csv(folder / f'{cam}_raw_tracks.csv'):
         frame = int(r['frame_id'])
-        foot = np.array([float(r['foot_x']),float(r['foot_y'])])
-        raw_time = float(r['timestamp'])
+        foot = np.array([float(r[k] or 'nan') for k in ('foot_x','foot_y')])
+        raw_time = float(r['timestamp'] or 'nan')
         key = f"{cam}_{r['track_id']}"
         info = dict(camera=cam,key=key,frame_id=frame,timestamp=raw_time,
                     sync_timestamp=times.get(frame,''),foot_x=foot[0],foot_y=foot[1],
-                    legacy_kept=r['is_kept'],confidence=float(r['confidence']))
+                    legacy_kept=r['is_kept'],confidence=float(r['confidence'] or 'nan'))
         if frame not in times or not np.isfinite(raw_time) or abs(times[frame]-(raw_time*scale+offset)) > 1e-6:
             rejected.append(dict(info,reason='timestamp_mismatch'))
             continue
-        if not np.isfinite([*foot,info['confidence']]).all() or np.any(foot<0) or np.any(foot>[meta['width'],meta['height']]):
+        if (not np.isfinite([*foot,info['confidence']]).all() or not 0<=info['confidence']<=1
+                or np.any(foot<0) or np.any(foot>[meta['width'],meta['height']])):
             rejected.append(dict(info,reason='invalid_pixel_or_confidence'))
             continue
         xy1 = H @ np.r_[foot,1]
@@ -132,9 +135,14 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
             rejected.append(dict(info,reason='outside_soccer_field'))
             continue
         jac = (H[:2,:2]-np.outer([x,y],H[2,:2]))/xy1[2]
-        height = float(r['bbox_height'])
-        box = [float(r[k]) for k in ('x1','y1','x2','y2')]
-        if not np.isfinite([height,*box]).all() or height<=0 or box[2]<=box[0]:
+        try:
+            height = float(r['bbox_height'])
+            box = [float(r[k]) for k in ('x1','y1','x2','y2')]
+        except (ValueError,TypeError):
+            rejected.append(dict(info,reason='invalid_bounding_box'))
+            continue
+        if (not np.isfinite([height,*box]).all() or height<=0 or box[2]<=box[0]
+                or box[3]<=box[1] or not np.isclose(height,box[3]-box[1],rtol=.01,atol=.5)):
             rejected.append(dict(info,reason='invalid_bounding_box'))
             continue
         edge = min(foot[0],meta['width']-foot[0],foot[1],meta['height']-foot[1]) < 12
@@ -142,8 +150,13 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
         if edge:
             uncertainty *= 1.5
         distance = cv2.pointPolygonTest(roi,(x,y),True)
+        if not np.isfinite(uncertainty) or uncertainty<=0:
+            rejected.append(dict(info,reason='invalid_uncertainty'))
+            continue
+        eligible = distance<=config['buffer_m'] if cam=='wide' else distance>=-config['buffer_m']
         rows.append(dict(info,t=times[frame],bbox_height=height,position_uncertainty=uncertainty,
-                         roi_distance=distance,kept=int(cam=='wide' or distance>=-config['buffer_m']),
+                         roi_distance=distance,kept=int(eligible),
+                         selection_reason='eligible' if eligible else 'outside_camera_owned_area',
                          team=r.get('team','Unknown'),yellow_ratio=r.get('yellow_ratio',''),
                          white_ratio=r.get('white_ratio',''),hsv_hist=r.get('hsv_hist',''),
                          box=box))
@@ -152,15 +165,23 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
     counts = defaultdict(lambda:np.zeros(3))
     histograms = defaultdict(lambda:np.zeros(32))
     for r in rows:
-        if r['yellow_ratio'] != '' and r['white_ratio'] != '':
-            counts[r['key']] += [float(r['yellow_ratio']),float(r['white_ratio']),1]
-        if r['hsv_hist']:
-            histograms[r['key']] += np.fromstring(r['hsv_hist'],sep=' ')
+        try:
+            yellow,white = float(r['yellow_ratio']),float(r['white_ratio'])
+        except (ValueError,TypeError):
+            yellow = white = np.nan
+        if 0<=yellow<=1 and 0<=white<=1:
+            counts[r['key']] += [yellow,white,1]
+        hist = histogram(r['hsv_hist'])
+        if hist is not None and hist.size==32:
+            histograms[r['key']] += hist
+        else:
+            r['hsv_hist'] = ''
     for r in rows:
         yellow,white,n = counts[r['key']]
         if n>=5:
             r['team'] = ('Yellow' if yellow/n>.18 and yellow>1.4*white else
                          'White' if white/n>.25 and white>1.4*yellow else 'Unknown')
+            r['team_reliable'] = r['team']!='Unknown'
             hist = histograms[r['key']]
             if hist.sum()>0:
                 r['hsv_hist'] = ' '.join(f'{v:.5f}' for v in hist/hist.sum())
@@ -171,11 +192,29 @@ def point(r):
     return np.array([r['x'],r['y']])
 
 
+@lru_cache(maxsize=4096)
+def histogram(value):
+    if not value:
+        return None
+    try:
+        values = np.asarray(value.split(),dtype=float)
+    except ValueError:
+        return None
+    total = values.sum()
+    if np.isfinite(total) and total>0 and (values>=0).all():
+        return values/total
+
+
+def team_conflict(a,b):
+    return (a.get('team_reliable') and b.get('team_reliable')
+            and a.get('team')!=b.get('team'))
+
+
 def appearance_cost(a,b):
-    cost = float(a['team']!='Unknown' and b['team']!='Unknown' and a['team']!=b['team'])
-    if a['hsv_hist'] and b['hsv_hist']:
-        ah = np.fromstring(a['hsv_hist'],sep=' ')
-        bh = np.fromstring(b['hsv_hist'],sep=' ')
+    cost = float(a.get('team','Unknown')!='Unknown' and b.get('team','Unknown')!='Unknown'
+                 and a['team']!=b['team'])
+    ah,bh = histogram(a.get('hsv_hist')),histogram(b.get('hsv_hist'))
+    if ah is not None and bh is not None and ah.shape==bh.shape:
         cost = max(cost,float(np.abs(ah-bh).sum()/2))
     return cost
 
@@ -183,20 +222,28 @@ def appearance_cost(a,b):
 def velocity(rows, tail):
     end = (rows[max(0,len(rows)-6)],rows[-1]) if tail else (rows[0],rows[min(5,len(rows)-1)])
     dt = end[1]['t']-end[0]['t']
-    return (point(end[1])-point(end[0]))/dt if dt>1e-6 else np.zeros(2)
+    if not .025<=dt<=.5:
+        return np.zeros(2)
+    v = (point(end[1])-point(end[0]))/dt
+    return v if np.linalg.norm(v)<=10 else np.zeros(2)
 
 
 def assign_unambiguous(cost, margin):
     if not cost.size:
         return
-    for i,j in zip(*linear_sum_assignment(cost)):
+    # Do not sacrifice a clear mutual best match to force another row to match.
+    remaining = cost.copy()
+    for i,j in enumerate(cost.argmin(axis=1)):
         value = cost[i,j]
-        if value >= 1e5:
+        if value>=1e5 or cost[:,j].argmin()!=i:
             continue
-        row = np.delete(cost[i],j)
-        col = np.delete(cost[:,j],i)
-        other = min(row.min(initial=1e6),col.min(initial=1e6))
-        yield i,j,float(value),bool(other-value<margin)
+        other = min(np.delete(cost[i],j).min(initial=1e6),np.delete(cost[:,j],i).min(initial=1e6))
+        if other-value>=margin:
+            yield i,j,float(value),False
+            remaining[i,:] = remaining[:,j] = 1e6
+    for i,j in zip(*linear_sum_assignment(remaining)):
+        if remaining[i,j]<1e5:
+            yield i,j,float(remaining[i,j]),True
 
 
 def endpoint_motion(rows, tail):
@@ -261,6 +308,8 @@ def stitch(rows,gap,long_gap=2.0):
             dt = bb[0]['t']-aa[-1]['t']
             if a==b or aa[-1]['camera']!=bb[0]['camera']:
                 continue
+            if team_conflict(aa[-1],bb[0]):
+                continue
             if not 1e-6<dt<=gap:
                 recovery = recovery_cost(aa,bb,(motion[a][1],motion[b][0]),dt,long_gap)
                 if recovery is not None:
@@ -319,7 +368,7 @@ def bins(rows,start,end,fps,chain):
             expected = point(before)+(point(after)-point(before))*((current['t']-before['t'])/span)
             best = min(options,key=lambda r:(np.linalg.norm(point(r)-expected),-r['confidence']))
         else:
-            best = max(options,key=lambda r:r['confidence']/r['position_uncertainty'])
+            best = max(options,key=measurement_quality)
         frames[k][key] = (d,best)
     return {k:[dict(r,chain=key) for key,(_,r) in g.items()] for k,g in frames.items()},n
 
@@ -339,169 +388,248 @@ def zoom_boxes_overlap(a, b):
     return np.prod(overlap) >= .20 * min(np.prod(a[2:]-a[:2]), np.prod(b[2:]-b[:2]))
 
 
-def split_direction_cost(before, after):
-    """Compare directions without letting uncertain speeds dominate the assignment."""
-    speeds = np.linalg.norm(before)*np.linalg.norm(after)
-    direction = 0. if speeds<.25 else 1.-float(np.clip(before@after/speeds,-1.,1.))
-    return direction+.2*min(2.,abs(np.linalg.norm(before)-np.linalg.norm(after)))
+def split_cost(profile, current):
+    """Use appearance and short-horizon motion to compare two split assignments."""
+    last, motion = profile
+    if team_conflict(last,current):
+        return np.inf
+    dt = current['t']-last['t']
+    cost = .5*appearance_cost(last,current)
+    if 0<=dt<=.6 and motion is not None:
+        origin,v = motion
+        if np.linalg.norm(v)<=10:
+            error = np.linalg.norm(point(current)-(origin+dt*v))
+            if error>1.2+3*dt:
+                return np.inf
+            cost += error
+    return cost
+
+
+def reassign(aliases, updates, observed_frames):
+    """Verify that the proposed labels remain unique at every measured frame."""
+    proposed = aliases | updates
+    targets = set(updates.values())
+    occupied = defaultdict(set)
+    for raw in proposed.keys() | targets:
+        gid = proposed.get(raw,raw)
+        if gid in targets:
+            frames = observed_frames[raw]
+            if not occupied[gid].isdisjoint(frames):
+                return False
+            occupied[gid].update(frames)
+    aliases.update(updates)
+    return True
 
 
 def retain_overlapping_tracks(final, merged, rows, mapping, start, fps, frame_count):
-    """Follow two established IDs through a shared observation and a later split."""
-    zoom = [dict(r,kept=1) for r in rows if r['camera']=='zoom' and r['key'] in mapping]
-    zoom_frames, _ = bins(zoom,start,start+(frame_count-1)/fps,fps,mapping)
-    zoom_frames = {k:{r['chain']:r for r in group} for k,group in zoom_frames.items()}
-    measured, output, first_seen = defaultdict(dict), defaultdict(dict), {}
+    """Resolve short, uniquely supported two-person occlusions in the final timeline."""
+    if not frame_count:
+        return []
+    end = start+(frame_count-1)/fps
+    local, _ = bins((r for r in rows if r['key'] in mapping),start,end,fps,{key:key for key in mapping})
+    measured, output = defaultdict(dict),defaultdict(dict)
+    observed_frames = defaultdict(set)
+    first, last = {},{}
     for r in merged:
-        measured[r['frame']][r['global_id']] = r
-        first_seen[r['global_id']] = min(first_seen.get(r['global_id'],r['frame']),r['frame'])
+        frame,gid = r['frame'],r['global_id']
+        measured[frame][gid] = r
+        observed_frames[gid].add(frame)
+        first[gid] = min(frame,first.get(gid,frame))
+        last[gid] = max(frame,last.get(gid,frame))
     for r in final:
         output[r['frame']][r['global_id']] = r
 
-    # A short fragment next to another player is not enough to establish a second ID.
-    confirmation_frames = max(3, int(np.ceil(.30*fps)))
-    confirmed, independent_since = {}, {}
+    stable_frames = max(2,int(np.ceil(.30*fps)))
+    split_frames = max(2,round(.15*fps))
+    horizon = max(split_frames,round(2.*fps))
+    aliases, groups, history = {},{},{}
     for frame in range(frame_count):
-        observations = measured[frame]
-        ids = list(observations)
-        positions = np.array([[observations[gid]['x_raw'],observations[gid]['y_raw']] for gid in ids])
-        if not ids:
-            independent_since.clear()
-            continue
-        distances = np.linalg.norm(positions[:,None]-positions[None,:],axis=2)
-        independent = {gid for gid,count in zip(ids,(distances<.75).sum(axis=1)) if count==1}
-        independent_since = {gid:independent_since.get(gid,frame) for gid in independent}
-        for gid, first in independent_since.items():
-            if frame-first+1>=confirmation_frames:
-                confirmed.setdefault(gid,frame)
+        obs = measured[frame]
+        # Only boxes from the selected camera can initiate a shared marker.
+        samples = {}
+        for r in local.get(frame,[]):
+            raw = mapping[r['key']]
+            if raw in obs and obs[raw].get('local_key',r['key'])==r['key']:
+                samples[raw] = r
+        visible = {aliases.get(raw,raw):raw for raw in obs}
+        for pair, state in list(groups.items()):
+            if frame-state['start']>horizon or frame-state['seen']>stable_frames:
+                del groups[pair]
 
-    identities, groups, previous = {}, {}, {}
-    history = defaultdict(list)
-    for frame in range(frame_count):
-        zoom_now = zoom_frames.get(frame,{})
-        observations = measured[frame]
-        # An observed Wide track can carry the same identity after it leaves the Zoom ROI.
-        visible = {identities.get(gid,gid):gid for gid in observations if identities.get(gid,gid) is not None}
-        pairs = defaultdict(list)
-        disappeared = previous.keys()-visible.keys()
-        for missing in disappeared:
-            for survivor in previous.keys() & visible.keys():
-                a,b = previous[missing],previous[survivor]
-                if any(confirmed.get(r['chain'],frame)>=frame for r in (a,b)):
-                    continue
-                current = observations[visible[survivor]]
-                displacement = np.linalg.norm(np.array([current['x_raw'],current['y_raw']])-point(b))
-                if (zoom_boxes_overlap(a,b) and np.linalg.norm(point(a)-point(b))<=.75 and displacement<=1.2):
-                    pairs[survivor].append(missing)
-        counts = defaultdict(int)
-        for candidates in pairs.values():
-            for gid in candidates:
-                counts[gid] += 1
-        occupied = {gid for group in groups for gid in group}
-        for survivor,candidates in pairs.items():
-            if len(candidates)==1 and counts[candidates[0]]==1:
-                pair = tuple(sorted((survivor,candidates[0])))
-                if not occupied.intersection(pair):
-                    motions = {gid:velocity(history[gid],True) if len(history[gid])>=2 else np.zeros(2)
-                               for gid in pair}
-                    groups[pair] = (motions, point(previous[survivor]))
-                    occupied.update(pair)
-
-        split_options = defaultdict(list)
-        for pair, (_, shared) in groups.items():
-            seen = [gid for gid in pair if gid in visible]
-            if len(seen)!=1:
+        occupied = {gid for pair in groups for gid in pair}
+        missing = [gid for gid,h in history.items() if gid not in visible and gid not in occupied
+                   and h[-1]['frame']==frame-1 and len(h)>=stable_frames]
+        contacts = []
+        for anchor,raw in visible.items():
+            h = history.get(anchor,[])
+            if anchor in occupied or len(h)<stable_frames or h[-1]['frame']!=frame-1:
                 continue
-            survivor = visible[seen[0]]
-            for raw_gid,r in observations.items():
-                if raw_gid in identities or raw_gid in occupied or first_seen[raw_gid]!=frame:
-                    continue
-                if confirmed.get(raw_gid,frame_count)>frame+round(.75*fps):
-                    continue
-                distance = np.linalg.norm(np.array([r['x_raw'],r['y_raw']])-shared)
-                a,b = zoom_now.get(raw_gid),zoom_now.get(survivor)
-                if distance<=1.2 and (a is None or b is None or zoom_boxes_overlap(a,b) or distance<=.65):
-                    split_options[pair].append(raw_gid)
-
-        claimed = defaultdict(int)
-        for options in split_options.values():
-            for gid in options:
-                claimed[gid] += 1
-        marker_groups = {}
-        for pair,(motions,shared) in list(groups.items()):
-            seen = [gid for gid in pair if gid in visible]
-            if not seen:
-                # Keep the identities available even when there is no position to draw.
+            previous = h[-1]
+            current = np.array([obs[raw]['x_raw'],obs[raw]['y_raw']])
+            if np.linalg.norm(current-point(previous))>1.2:
                 continue
-            options = split_options[pair]
+            for hidden in missing:
+                other = history[hidden][-1]
+                if (other['camera']==previous['camera'] and zoom_boxes_overlap(previous,other)
+                        and np.linalg.norm(point(other)-point(previous))<=.75):
+                    contacts.append((anchor,hidden))
+        for pair in contacts:
+            if any(sum(gid in contact for contact in contacts)>1 for gid in pair):
+                continue
+            profiles = {gid:(history[gid][-1],endpoint_motion(history[gid],True)) for gid in pair}
+            groups[pair] = dict(start=frame,seen=frame,profiles=profiles,pending=None,count=0)
+            occupied.update(pair)
+
+        options, claims = {},defaultdict(int)
+        for pair,state in list(groups.items()):
+            seen = [gid for gid in pair if gid in visible]
             if len(seen)==2:
-                sources = [visible[gid] for gid in pair]
-            elif len(options)==1 and claimed[options[0]]==1:
-                sources = [visible[seen[0]],options[0]]
-                if seen[0]!=pair[0]:
-                    sources.reverse()
-            else:
-                raw_gid = visible[seen[0]]
-                display = output[frame].get(raw_gid)
-                if display is not None:
-                    groups[pair] = motions,np.array([display['x_m'],display['y_m']])
-                    marker_groups[raw_gid] = pair
+                # Both original sources are independently measured again.
+                a,b = pair
+                sa,sb = visible[a],visible[b]
+                if sa in samples and sb in samples:
+                    profiles = state['profiles']
+                    direct = split_cost(profiles[a],samples[sa])+split_cost(profiles[b],samples[sb])
+                    swapped = split_cost(profiles[b],samples[sa])+split_cost(profiles[a],samples[sb])
+                    if swapped+.5<direct:
+                        reassign(aliases,{sa:b,sb:a},observed_frames)
+                del groups[pair]
                 continue
+            if not seen:
+                state.update(pending=None,count=0)
+                continue
+            anchor = seen[0]
+            hidden = next(gid for gid in pair if gid!=anchor)
+            old_source = state['profiles'][hidden][0]['source_id']
+            source = visible[anchor]
+            state['seen'] = frame
+            choices = []
+            for raw in obs:
+                if raw==source or aliases.get(raw,raw) in occupied or raw in aliases:
+                    continue
+                continuing = state['pending']==(source,raw)
+                if not continuing and not (state['start']<=first[raw] and frame-first[raw]<stable_frames):
+                    continue
+                if not observed_frames[raw].isdisjoint(observed_frames[old_source]):
+                    continue
+                distance = np.hypot(obs[raw]['x_raw']-obs[source]['x_raw'],
+                                    obs[raw]['y_raw']-obs[source]['y_raw'])
+                if distance>1.2 and not (continuing and distance<=1.2+10*state['count']/fps):
+                    continue
+                if source not in samples or raw not in samples:
+                    continue
+                profiles = state['profiles']
+                direct = split_cost(profiles[anchor],samples[source])+split_cost(profiles[hidden],samples[raw])
+                swapped = split_cost(profiles[hidden],samples[source])+split_cost(profiles[anchor],samples[raw])
+                if np.isfinite(min(direct,swapped)):
+                    choices.append((raw,swapped+.5<direct,distance))
+                    claims[raw] += 1
+            options[pair] = (source,anchor,hidden,old_source,choices)
 
-            departures = []
-            for raw_gid in sources:
-                current = observations[raw_gid]
-                future = [measured[k][raw_gid] for k in range(frame+1,min(frame_count,frame+round(.3*fps)+1))
-                          if raw_gid in measured[k]]
-                end = future[-1] if future else current
-                dt = end['timestamp']-current['timestamp']
-                origin = np.array([current['x_raw'],current['y_raw']])
-                departures.append((np.array([end['x_raw'],end['y_raw']])-origin)/dt if dt>0 else np.zeros(2))
-            direct = sum(split_direction_cost(motions[gid],v) for gid,v in zip(pair,departures))
-            swapped = sum(split_direction_cost(motions[gid],v) for gid,v in zip(pair,departures[::-1]))
-            if swapped+.5<direct:
-                sources.reverse()
-            # Retire the previous source for either ID before assigning the split.
-            for raw_gid, gid in list(identities.items()):
-                if gid in pair and raw_gid not in sources:
-                    identities[raw_gid] = None
-            for gid in pair:
-                if gid not in sources and gid not in identities:
-                    identities[gid] = None
-            identities.update(zip(sources,pair))
-            del groups[pair]
+        markers = {}
+        for pair,(source,anchor,hidden,old_source,choices) in options.items():
+            state = groups[pair]
+            if len(choices)==1 and claims[choices[0][0]]==1:
+                raw,swap,distance = choices[0]
+                candidate = (source,raw)
+                state['count'] = state['count']+1 if state['pending']==candidate else 1
+                state['pending'] = candidate
+                updated = {source:hidden,raw:anchor} if swap else {source:anchor,raw:hidden}
+                updated[old_source] = updated[raw]
+                if state['count']>=split_frames and distance>.15 and reassign(aliases,updated,observed_frames):
+                    # Keep unrelated measurements until a unique recovery is confirmed.
+                    for earlier in range(first[raw],frame):
+                        output[earlier].pop(raw,None)
+                    del groups[pair]
+                    continue
+            else:
+                state.update(pending=None,count=0)
+            markers[source] = (anchor,hidden,state['profiles'][hidden][0].get('team','Unknown'))
 
         rendered = {}
-        for raw_gid,r in output[frame].items():
-            gid = identities.get(raw_gid,raw_gid)
-            if gid is None or (raw_gid not in identities and raw_gid not in confirmed):
+        for raw,r in output[frame].items():
+            if first.get(raw)==last.get(raw) and r.get('confidence',0)<.5:
                 continue
-            if gid!=raw_gid:
-                r = dict(r,global_id=gid,recovered_from=raw_gid)
-            rendered[gid] = r
-        for raw_gid,pair in marker_groups.items():
-            gid = identities.get(raw_gid,raw_gid)
-            if gid not in rendered:
+            gid = aliases.get(raw,raw)
+            if gid not in rendered or raw in obs:
+                rendered[gid] = r if gid==raw else dict(r,global_id=gid,recovered_from=raw)
+        for source,(anchor,hidden,team) in markers.items():
+            if anchor not in rendered:
                 continue
-            display = rendered[gid]
-            hidden = next(member for member in pair if member!=gid)
-            rendered[gid] = dict(display,overlap_ids=pair)
-            rendered[hidden] = dict(
-                display,global_id=hidden,x_raw='',y_raw='',local_key='',confidence='',
-                match_confidence='',position_uncertainty='',observed=0,
-                status='occluded_overlap',occluded_by=gid,
-            )
-            rendered[hidden].pop('recovered_from',None)
+            marker = rendered[anchor]
+            rendered[anchor] = dict(marker,overlap_ids=tuple(sorted((anchor,hidden))))
+            rendered[hidden] = dict(frame=frame,timestamp=marker['timestamp'],global_id=hidden,
+                                    segment=marker.get('segment',0),x_m=marker['x_m'],y_m=marker['y_m'],
+                                    x_raw='',y_raw='',camera='',local_key='',confidence='',team=team,
+                                    vx_mps='',vy_mps='',speed_mps='',direction_deg='',observed=0,
+                                    status='occluded_overlap',occluded_by=anchor)
         output[frame] = rendered
-        previous = {}
-        for raw_gid,r in zoom_now.items():
-            gid = identities.get(raw_gid,raw_gid)
-            if gid is None or raw_gid not in observations:
-                continue
-            previous[gid] = r
-            if gid not in occupied:
-                history[gid] = (history[gid]+[r])[-max(2,round(.3*fps)):]
+        for raw,r in samples.items():
+            gid = aliases.get(raw,raw)
+            h = history.get(gid,[])
+            if h and (h[-1]['frame']!=frame-1 or h[-1]['camera']!=r['camera']):
+                h = []
+            history[gid] = (h+[dict(r,frame=frame,source_id=raw)])[-max(stable_frames,8):]
     return [r for frame in sorted(output) for r in output[frame].values()]
+
+
+class TrackGroups:
+    """Join tracklets only when every member is compatible with the entire group."""
+
+    def __init__(self, chain, rows, start, fps, frame_count):
+        self.root = {key:key for key in chain.values()}
+        self.members = {key:{key} for key in self.root}
+        self.frames = {key:defaultdict(dict) for key in self.root}
+        self.teams = {key:set() for key in self.root}
+        for r in rows:
+            frame = round((r['t']-start)*fps)
+            if 0<=frame<frame_count:
+                key = chain[r['key']]
+                self.frames[key][r['camera']][frame] = r
+                if r.get('team_reliable'):
+                    self.teams[key].add(r['team'])
+
+    def join(self, a, b):
+        left,right = sorted((self.root[a],self.root[b]))
+        if left==right:
+            return True
+        if len(self.teams[left] | self.teams[right])>1:
+            return False
+        for cam, occupied in self.frames[right].items():
+            existing = self.frames[left][cam]
+            if existing.keys() & occupied.keys():
+                return False
+            if existing:
+                timeline = sorted((existing | occupied).items())
+                for (i,a),(j,b) in zip(timeline,timeline[1:]):
+                    if (i in existing)!=(j in existing):
+                        slack = min(2.,measurement_sigma(a)+measurement_sigma(b))
+                        if np.linalg.norm(point(a)-point(b))>10*(b['t']-a['t'])+slack:
+                            return False
+        for key in self.members[right]:
+            self.root[key] = left
+        self.members[left].update(self.members.pop(right))
+        self.teams[left].update(self.teams.pop(right))
+        for cam, occupied in self.frames.pop(right).items():
+            self.frames[left][cam].update(occupied)
+        return True
+
+
+def measurement_sigma(r):
+    sigma = r['position_uncertainty']
+    return max(.05,sigma) if np.isfinite(sigma) and sigma>=0 else np.inf
+
+
+def measurement_quality(r):
+    return max(.05,r['confidence'])/measurement_sigma(r)**2
+
+
+def aligned_point(row, timestamp, velocities):
+    v = velocities.get((row['chain'],row['t']))
+    dt = timestamp-row['t']
+    if v is None or abs(dt)>.1:
+        return point(row)
+    return point(row)+dt*v
 
 
 def combine(rows,start,end,fps,config):
@@ -516,85 +644,106 @@ def combine(rows,start,end,fps,config):
         for i,r in enumerate(observations):
             a,b = observations[max(0,i-3)],observations[min(i+3,len(observations)-1)]
             dt = b['t']-a['t']
-            v = (point(b)-point(a))/dt if 0<dt<=.5 else np.zeros(2)
-            local_velocity[key,r['t']] = v if np.linalg.norm(v)<10 else np.zeros(2)
-    votes, opportunities = defaultdict(list),defaultdict(int)
+            if .05<=dt<=.5 and b is not a:
+                v = (point(b)-point(a))/dt
+                if np.linalg.norm(v)<=10:
+                    local_velocity[key,r['t']] = v
+    votes, opportunities = defaultdict(dict),defaultdict(set)
+    buffer_m = config['buffer_m']
     ambiguous = []
     gate = config['association_gate_m']
     for k,rs in frames.items():
-        wide = [r for r in rs if r['camera']=='wide' and r['roi_distance']>=-config['buffer_m']]
-        zoom = [r for r in rs if r['camera']=='zoom']
+        wide = [r for r in rs if r['camera']=='wide' and abs(r['roi_distance'])<=buffer_m]
+        zoom = [r for r in rs if r['camera']=='zoom' and abs(r['roi_distance'])<=buffer_m]
         cost = np.full((len(wide),len(zoom)),1e6)
         for i,w in enumerate(wide):
             for j,z in enumerate(zoom):
                 key = w['chain'],z['chain']
-                opportunities[key]+=1
-                dt = z['t']-w['t']
-                v,u = local_velocity[key[0],w['t']],local_velocity[key[1],z['t']]
-                distance = np.linalg.norm(point(w)+v*dt-point(z))
-                if distance>gate:
+                opportunities[key].add(k)
+                if team_conflict(w,z):
                     continue
-                appearance = appearance_cost(w,z)
-                cost[i,j] = (distance/gate+.12*min(np.linalg.norm(v-u)/4,1)+.1*appearance
-                             +.08*(2-w['confidence']-z['confidence'])+.05*abs(dt)*fps)
+                sigma = np.hypot(measurement_sigma(w),measurement_sigma(z))
+                if not np.isfinite(sigma):
+                    continue
+                radius = np.clip(2*sigma,.6*gate,gate)
+                target = start+k/fps
+                distance = np.linalg.norm(aligned_point(w,target,local_velocity)
+                                          - aligned_point(z,target,local_velocity))
+                if distance>radius:
+                    continue
+                v,u = (local_velocity.get((r['chain'],r['t'])) for r in (w,z))
+                motion = min(np.linalg.norm(v-u)/4,1) if v is not None and u is not None else .5
+                cost[i,j] = (distance/radius+.12*motion+.1*appearance_cost(w,z)
+                             +.08*(2-w['confidence']-z['confidence'])+.05*abs(z['t']-w['t'])*fps
+                             +.05*min(sigma/gate,2))
         for i,j,value,unclear in assign_unambiguous(cost,.23):
             key = wide[i]['chain'],zoom[j]['chain']
             if unclear:
                 ambiguous.append(dict(frame=k,wide=key[0],zoom=key[1],cost=value,reason='close_alternative'))
             else:
-                votes[key].append(value)
-    joined,links,used = {},[],set()
-    for (w,z), evidence in sorted(votes.items(),key=lambda p:(-len(p[1]),np.mean(p[1]))):
+                votes[key][k] = value
+    associations = TrackGroups(chain,rows,start,fps,n)
+    links, confidence_by_chain = [],defaultdict(float)
+    for (w,z), evidence in sorted(votes.items(),key=lambda item:-len(item[1])):
         support = len(evidence)
-        ratio = support/opportunities[w,z]
-        competitor = max((len(v) for (a,b),v in votes.items() if (a,b)!=(w,z) and (a==w or b==z)),default=0)
-        confidence = float(ratio * max(0,1-np.mean(evidence)))
-        accepted = (support>=4 and ratio>=.60 and confidence>=.10 and
-                    competitor<.65*support and w not in used and z not in used)
-        links.append(dict(wide=w,zoom=z,votes=support,opportunities=opportunities[w,z],
-                          cost=float(np.mean(evidence)),accepted=int(accepted),match_confidence=confidence))
+        window = opportunities[w,z]
+        ratio = support/len(window)
+        competitor = max((len(window.intersection(other)) for (a,b),other in votes.items()
+                          if (a==w) != (b==z)),default=0)
+        cost_mean = float(np.mean(list(evidence.values())))
+        confidence = ratio*max(0,1-cost_mean)
+        accepted = (support>=4 and ratio>=.60 and confidence>=.10
+                    and competitor<.65*support and associations.join(w,z))
+        links.append(dict(wide=w,zoom=z,votes=support,opportunities=len(window),
+                          cost=cost_mean,accepted=int(accepted),match_confidence=confidence))
         if accepted:
-            joined[z]=(w,confidence)
-            used.update((w,z))
+            for key in (w,z):
+                confidence_by_chain[key] = max(confidence_by_chain[key],confidence)
         else:
             ambiguous.append(dict(wide=w,zoom=z,reason='insufficient_or_conflicting_support'))
-    # A camera handoff has no simultaneous observations. Require motion towards
-    # the adjacent ownership area and reject ambiguous endpoint predictions.
-    wide_chains = [k for k in temporal if k not in used and temporal[k][0]['camera']=='wide']
-    zoom_chains = [k for k in temporal if k not in used and temporal[k][0]['camera']=='zoom']
-    cost = np.full((len(wide_chains),len(zoom_chains)),1e6)
-    for i,w in enumerate(wide_chains):
-        for j,z in enumerate(zoom_chains):
-            a,b = sorted((temporal[w],temporal[z]),key=lambda rs:rs[0]['t'])
+    # An incoming and outgoing handoff are separate events even on the same chain.
+    chains = sorted(temporal)
+    cost = np.full((len(chains),len(chains)),1e6)
+    for i, before in enumerate(chains):
+        a = temporal[before]
+        for j, after in enumerate(chains):
+            b = temporal[after]
             tail,head = a[-1],b[0]
             dt = head['t']-tail['t']
-            if len(a)<5 or len(b)<5 or not .025<dt<=config['tracklet_gap_s']:
+            if (tail['camera']==head['camera'] or len(a)<5 or len(b)<5
+                    or not .025<dt<=config['tracklet_gap_s'] or team_conflict(tail,head)):
                 continue
             d0,d1 = tail['roi_distance'],head['roi_distance']
-            if max(abs(d0),abs(d1))>config['buffer_m']:
+            if max(abs(d0),abs(d1))>buffer_m:
                 continue
             trend = d1-d0 if tail['camera']=='wide' else d0-d1
             if trend<=.1:
                 continue
-            v,u = velocity(a,True),velocity(b,False)
-            distance = np.linalg.norm(point(tail)+v*dt-point(head))
+            motion_a,motion_b = endpoint_motion(a,True),endpoint_motion(b,False)
+            if motion_a is None or motion_b is None:
+                continue
+            pos,v = motion_a
+            dest,u = motion_b
+            distance = max(np.linalg.norm(pos+v*dt-dest),np.linalg.norm(dest-u*dt-pos))
             if distance<.65 and max(np.linalg.norm(v),np.linalg.norm(u))<9 and np.linalg.norm(v-u)<3:
                 cost[i,j] = distance/.65+.15*np.linalg.norm(v-u)/3+.1*appearance_cost(tail,head)
     for i,j,value,unclear in assign_unambiguous(cost,.30):
-        w,z = wide_chains[i],zoom_chains[j]
-        accepted = not unclear and value < .65
-        confidence = .5 * max(0,1-value)
+        w,z = chains[i],chains[j]
+        if temporal[w][0]['camera']=='zoom':
+            w,z = z,w
+        accepted = not unclear and value<.65 and associations.join(w,z)
+        confidence = .5*max(0,1-value)
         links.append(dict(wide=w,zoom=z,votes=0,opportunities=0,cost=value,
                           accepted=int(accepted),match_confidence=confidence,method='handoff'))
         if accepted:
-            joined[z]=(w,confidence)
+            for key in (w,z):
+                confidence_by_chain[key] = max(confidence_by_chain[key],confidence)
         else:
-            ambiguous.append(dict(wide=w,zoom=z,cost=value,reason='uncertain_handoff'))
-    roots = sorted({joined.get(k,(k,0))[0] for k in chain.values()})
-    ids = {k:i+1 for i,k in enumerate(roots)}
-    mapping = {k:ids[joined.get(v,(v,0))[0]] for k,v in chain.items()}
+            ambiguous.append(dict(wide=w,zoom=z,reason='uncertain_handoff'))
+    ids = {key:i+1 for i,key in enumerate(sorted(associations.members))}
+    mapping = {key:ids[associations.root[root]] for key,root in chain.items()}
     duplicates,output = [],[]
-    buffer_m = config['buffer_m']
+    last_source = {}
     for k,rs in sorted(frames.items()):
         groups = defaultdict(list)
         for r in rs:
@@ -605,20 +754,31 @@ def combine(rows,start,end,fps,config):
                 continue
             groups[mapping[r['key']]].append(r)
         for gid,group in groups.items():
-            selected = max(group,key=lambda r:(r['camera']=='zoom' and r['roi_distance']>buffer_m,
-                                               r['confidence']/r['position_uncertainty']))
-            other = [r for r in group if r is not selected]
-            match = max(joined.get(r['chain'],('',0))[1] for r in group)
-            position = uncertainty = None
-            if other:
-                alternative = other[0]
-                distance = float(np.linalg.norm(point(selected)-point(alternative)))
+            # Exclusive-area observations have priority. Within the buffer keep
+            # the previous primary source while its precision is comparable.
+            exclusive = [r for r in group if abs(r['roi_distance'])>buffer_m]
+            pool = exclusive or group
+            selected = max(pool,key=measurement_quality)
+            previous = last_source.get(gid)
+            for r in pool:
+                if previous==(k-1,r['camera']) and measurement_quality(r)>=.8*measurement_quality(selected):
+                    selected = r
+                    break
+            last_source[gid] = (k,selected['camera'])
+            target = start+k/fps
+            match = max(confidence_by_chain[r['chain']] for r in group)
+            row = export_row(selected,k,target,gid,match)
+            if len(group)==2:
+                other = next(r for r in group if r is not selected)
+                positions = [aligned_point(r,target,local_velocity) for r in group]
+                distance = float(np.linalg.norm(positions[0]-positions[1]))
+                weights = list(map(measurement_quality,group))
+                fused = not exclusive and distance<=gate and min(weights)>0
                 duplicates.append(dict(frame=k,global_id=gid,selected=selected['key'],
-                                       alternative=alternative['key'],distance_m=distance))
-                if all(abs(r['roi_distance'])<=buffer_m for r in group) and distance<=gate:
-                    weights = [max(.05,r['confidence'])/r['position_uncertainty']**2 for r in group]
-                    position = np.average([point(r) for r in group],axis=0,weights=weights)
-                    uncertainty = max(min(r['position_uncertainty'] for r in group),
-                                      distance/2)
-            output.append(export_row(selected,k,start+k/fps,gid,match,position,uncertainty))
+                                       alternative=other['key'],distance_m=distance,fused=int(fused)))
+                if fused:
+                    row['x_raw'],row['y_raw'] = np.average(positions,axis=0,weights=weights)
+                    row.update(position_uncertainty=max(min(map(measurement_sigma,group)),distance/2),
+                               fused_local_key=other['key'],fused_source_timestamp=other['timestamp'])
+            output.append(row)
     return output,n,mapping,links,stitched,ambiguous,duplicates
