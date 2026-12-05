@@ -1,0 +1,188 @@
+{
+  "reviewed_sources": [
+    {
+      "repo": "alexandergg/multicam-3d-tracking",
+      "commit": "71bb059bebb0e82a4c89b1a586f6bdbac71e6941",
+      "path": "LICENSE",
+      "url": "https://raw.githubusercontent.com/alexandergg/multicam-3d-tracking/71bb059bebb0e82a4c89b1a586f6bdbac71e6941/LICENSE",
+      "sha256": "ee3608f4e439682489bfd8a8a9bb5b122cf21efcded30085706e70569d4ff7b3"
+    },
+    {
+      "repo": "alexandergg/multicam-3d-tracking",
+      "commit": "71bb059bebb0e82a4c89b1a586f6bdbac71e6941",
+      "path": "pyproject.toml",
+      "url": "https://raw.githubusercontent.com/alexandergg/multicam-3d-tracking/71bb059bebb0e82a4c89b1a586f6bdbac71e6941/pyproject.toml",
+      "sha256": "c637d0d66ee1f4cdbc9264b30d2288128c20571ec47452112d5562d4baeb7319"
+    },
+    {
+      "repo": "alexandergg/multicam-3d-tracking",
+      "commit": "71bb059bebb0e82a4c89b1a586f6bdbac71e6941",
+      "path": "src/multicam_tracker/fusion.py",
+      "url": "https://raw.githubusercontent.com/alexandergg/multicam-3d-tracking/71bb059bebb0e82a4c89b1a586f6bdbac71e6941/src/multicam_tracker/fusion.py",
+      "sha256": "f142134b28a85a889b7721759df1e5a6229367ab83b833d3517da67900cf53d4"
+    },
+    {
+      "repo": "alexandergg/multicam-3d-tracking",
+      "commit": "71bb059bebb0e82a4c89b1a586f6bdbac71e6941",
+      "path": "src/multicam_tracker/config.py",
+      "url": "https://raw.githubusercontent.com/alexandergg/multicam-3d-tracking/71bb059bebb0e82a4c89b1a586f6bdbac71e6941/src/multicam_tracker/config.py",
+      "sha256": "6a2d53a0801d94c87b342f60040cf57b0a761636348889f41738e747eb74c5d1"
+    },
+    {
+      "repo": "alexandergg/multicam-3d-tracking",
+      "commit": "71bb059bebb0e82a4c89b1a586f6bdbac71e6941",
+      "path": "src/multicam_tracker/bytetrack.py",
+      "url": "https://raw.githubusercontent.com/alexandergg/multicam-3d-tracking/71bb059bebb0e82a4c89b1a586f6bdbac71e6941/src/multicam_tracker/bytetrack.py",
+      "sha256": "3fd58c5b1f949151bb07ec8af96453708e802a8d65ccf3b9fc5b46dec033a564"
+    },
+    {
+      "repo": "corfyi/UCMCTrack",
+      "commit": "7851a49078a6666725d1bda670f0046fcc0d715f",
+      "path": "LICENSE",
+      "url": "https://raw.githubusercontent.com/corfyi/UCMCTrack/7851a49078a6666725d1bda670f0046fcc0d715f/LICENSE",
+      "sha256": "8651796ef1c5c562c6e109debface8266329702f5acfd1cce0cdc2997e456015"
+    },
+    {
+      "repo": "corfyi/UCMCTrack",
+      "commit": "7851a49078a6666725d1bda670f0046fcc0d715f",
+      "path": "requirements.txt",
+      "url": "https://raw.githubusercontent.com/corfyi/UCMCTrack/7851a49078a6666725d1bda670f0046fcc0d715f/requirements.txt",
+      "sha256": "1f2045b194689f74259450be2e750cc1235df2d3192c64a4dc021f5510874160"
+    },
+    {
+      "repo": "corfyi/UCMCTrack",
+      "commit": "7851a49078a6666725d1bda670f0046fcc0d715f",
+      "path": "detector/mapper.py",
+      "url": "https://raw.githubusercontent.com/corfyi/UCMCTrack/7851a49078a6666725d1bda670f0046fcc0d715f/detector/mapper.py",
+      "sha256": "0fb5e89a64bcc3e0a94310747cd1743956bcda6bea84ffab6765068af09d2cf3"
+    },
+    {
+      "repo": "corfyi/UCMCTrack",
+      "commit": "7851a49078a6666725d1bda670f0046fcc0d715f",
+      "path": "tracker/kalman.py",
+      "url": "https://raw.githubusercontent.com/corfyi/UCMCTrack/7851a49078a6666725d1bda670f0046fcc0d715f/tracker/kalman.py",
+      "sha256": "e33b1bacfe98b0f61b3ab61c4c3d382f9b6abcbf11ae223218ad3a59b304af24"
+    },
+    {
+      "repo": "corfyi/UCMCTrack",
+      "commit": "7851a49078a6666725d1bda670f0046fcc0d715f",
+      "path": "tracker/ucmc.py",
+      "url": "https://raw.githubusercontent.com/corfyi/UCMCTrack/7851a49078a6666725d1bda670f0046fcc0d715f/tracker/ucmc.py",
+      "sha256": "a96fdc444cc55d4fa5f2753f3c18bd0c6830c0e9dd7317e5cc6253e9e0dffe04"
+    },
+    {
+      "repo": "KaiyangZhou/deep-person-reid",
+      "commit": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+      "path": "LICENSE",
+      "url": "https://raw.githubusercontent.com/KaiyangZhou/deep-person-reid/f8cd150fdf77e8d9e1ed143b7f308c2c609ded50/LICENSE",
+      "sha256": "3ac8ce2a83d170cb1c7c84152e0c1faca1f187794303514383960d2441716247"
+    },
+    {
+      "repo": "KaiyangZhou/deep-person-reid",
+      "commit": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+      "path": "requirements.txt",
+      "url": "https://raw.githubusercontent.com/KaiyangZhou/deep-person-reid/f8cd150fdf77e8d9e1ed143b7f308c2c609ded50/requirements.txt",
+      "sha256": "e7e806e4c9d0e7851db06918574cc80964d55a47bd9ded0db1e4834dee6d63e2"
+    },
+    {
+      "repo": "KaiyangZhou/deep-person-reid",
+      "commit": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+      "path": "setup.py",
+      "url": "https://raw.githubusercontent.com/KaiyangZhou/deep-person-reid/f8cd150fdf77e8d9e1ed143b7f308c2c609ded50/setup.py",
+      "sha256": "e4cbde43cdea26fef45648ee803d54f6afaf926d4e536b1e85d3ceac3f6e1ef0"
+    },
+    {
+      "repo": "KaiyangZhou/deep-person-reid",
+      "commit": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+      "path": "torchreid/models/osnet.py",
+      "url": "https://raw.githubusercontent.com/KaiyangZhou/deep-person-reid/f8cd150fdf77e8d9e1ed143b7f308c2c609ded50/torchreid/models/osnet.py",
+      "sha256": "c7c1c29187d6330f859c91da229271531920464c7011aec13842a086b2263cae"
+    },
+    {
+      "repo": "KaiyangZhou/deep-person-reid",
+      "commit": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+      "path": "torchreid/utils/feature_extractor.py",
+      "url": "https://raw.githubusercontent.com/KaiyangZhou/deep-person-reid/f8cd150fdf77e8d9e1ed143b7f308c2c609ded50/torchreid/utils/feature_extractor.py",
+      "sha256": "50671f5ca4a125e2c194e6e7989fa3079c995d9754f06a83a33f992699f1c923"
+    },
+    {
+      "repo": "apennisi/mctracker",
+      "commit": "29a89046f796f84eac922b2dc9cf4cd6c7aebb6b",
+      "path": "LICENSE",
+      "url": "https://raw.githubusercontent.com/apennisi/mctracker/29a89046f796f84eac922b2dc9cf4cd6c7aebb6b/LICENSE",
+      "sha256": "7ea603fe20718e0ff69831af6eda4fcbe625ccdd9b6ed13883618532fe0e33ad"
+    },
+    {
+      "repo": "apennisi/mctracker",
+      "commit": "29a89046f796f84eac922b2dc9cf4cd6c7aebb6b",
+      "path": "CMakeLists.txt",
+      "url": "https://raw.githubusercontent.com/apennisi/mctracker/29a89046f796f84eac922b2dc9cf4cd6c7aebb6b/CMakeLists.txt",
+      "sha256": "0cca97d51b90a8bc6482058f6ec266b59b0ad4d1005e85024d46369e321ac154"
+    },
+    {
+      "repo": "apennisi/mctracker",
+      "commit": "29a89046f796f84eac922b2dc9cf4cd6c7aebb6b",
+      "path": "src/tracker/src/tracker.cpp",
+      "url": "https://raw.githubusercontent.com/apennisi/mctracker/29a89046f796f84eac922b2dc9cf4cd6c7aebb6b/src/tracker/src/tracker.cpp",
+      "sha256": "f6283cfc6227dcaec283ee9859763dd9c2d0c99a0879b7b8075577b9a2f4f108"
+    },
+    {
+      "repo": "apennisi/mctracker",
+      "commit": "29a89046f796f84eac922b2dc9cf4cd6c7aebb6b",
+      "path": "src/tracker/src/kalman.cpp",
+      "url": "https://raw.githubusercontent.com/apennisi/mctracker/29a89046f796f84eac922b2dc9cf4cd6c7aebb6b/src/tracker/src/kalman.cpp",
+      "sha256": "4a076231680ff8033254f6972474aa6a66789fd5c7639f8d1864ff1bb55e0829"
+    },
+    {
+      "repo": "apennisi/mctracker",
+      "commit": "29a89046f796f84eac922b2dc9cf4cd6c7aebb6b",
+      "path": "src/tracker/src/hypothesis.cpp",
+      "url": "https://raw.githubusercontent.com/apennisi/mctracker/29a89046f796f84eac922b2dc9cf4cd6c7aebb6b/src/tracker/src/hypothesis.cpp",
+      "sha256": "aa0152708a82ae7b22fa6df201849fc796b0a8a206254d7fa67fae9396302c5e"
+    },
+    {
+      "repo": "tteepe/TrackTacular",
+      "commit": "d9a0a3b88640f1cf4ad81810f6082f44cbd65efc",
+      "path": "requirements.txt",
+      "url": "https://raw.githubusercontent.com/tteepe/TrackTacular/d9a0a3b88640f1cf4ad81810f6082f44cbd65efc/requirements.txt",
+      "sha256": "f2b2e54e38b208d069337b733b6fd983f88e6b4682b0c70eabb764e5efdb9724"
+    },
+    {
+      "repo": "tteepe/TrackTacular",
+      "commit": "d9a0a3b88640f1cf4ad81810f6082f44cbd65efc",
+      "path": "WorldTrack/tracking/multitracker.py",
+      "url": "https://raw.githubusercontent.com/tteepe/TrackTacular/d9a0a3b88640f1cf4ad81810f6082f44cbd65efc/WorldTrack/tracking/multitracker.py",
+      "sha256": "394b6097594ce95fb92eda2d73f4d3a519fdbc79a0540ff5f1cf0ff8b693c89f"
+    },
+    {
+      "repo": "tteepe/TrackTacular",
+      "commit": "d9a0a3b88640f1cf4ad81810f6082f44cbd65efc",
+      "path": "WorldTrack/tracking/kalman_filter.py",
+      "url": "https://raw.githubusercontent.com/tteepe/TrackTacular/d9a0a3b88640f1cf4ad81810f6082f44cbd65efc/WorldTrack/tracking/kalman_filter.py",
+      "sha256": "0885c36ac7ff2e220ba336bf330cfad2479ffd822cb8ddaf7268823b06b7b7f4"
+    },
+    {
+      "repo": "tteepe/TrackTacular",
+      "commit": "d9a0a3b88640f1cf4ad81810f6082f44cbd65efc",
+      "path": "WorldTrack/world_track.py",
+      "url": "https://raw.githubusercontent.com/tteepe/TrackTacular/d9a0a3b88640f1cf4ad81810f6082f44cbd65efc/WorldTrack/world_track.py",
+      "sha256": "50a5af20fbb132a0c77c767afe754ef696b1d514f65df807ec3559903a681e19"
+    }
+  ],
+  "baseline_commit": "8336cb5",
+  "group_commit": "fd9abb9",
+  "initial_branch_commit": "64fcc75",
+  "osnet_weights": {
+    "url": "https://drive.google.com/uc?export=download&id=1z1UghYvOTtjx7kEoRfmqSMu-z62J6MAj",
+    "training_dataset": "Market1501",
+    "source": "official Torchreid MODEL_ZOO.md pinned f8cd150",
+    "sha256": "c0ff09177a21417a19bc73bbf5af4eb5d2b097c2074ed35e67819ee6cd93612c"
+  },
+  "vendored_code": {
+    "path": "_vendor/osnet.py",
+    "sha256": "df0b11f18405f17455354b5b24f3ddabcc3a41019f53beda8e6a660717ad8f30",
+    "license": "MIT",
+    "revision": "f8cd150fdf77e8d9e1ed143b7f308c2c609ded50",
+    "modifications": "Trailing whitespace normalized only"
+  }
+}

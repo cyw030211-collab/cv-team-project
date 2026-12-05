@@ -135,6 +135,8 @@ def run_activity(out, data, zones, baseline, options, activities, display, mode,
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run-name",default="group_analysis_01")
+    parser.add_argument("--source",type=Path,help="Optional compatible tracking output directory")
+    parser.add_argument("--out",type=Path,help="Optional new output directory")
     parser.add_argument("--config",type=Path)
     parser.add_argument("--mode",choices=("baseline","activity","compare"),default="baseline")
     parser.add_argument("--activity-config",type=Path)
@@ -147,12 +149,12 @@ def main():
         parser.error("Use letters, digits, hyphens and underscores in --run-name")
     module = Path(__file__).resolve().parent
     project = module.parent
-    out = project/"runs"/args.run_name
+    out = args.out if args.out is not None else project/"runs"/args.run_name
     if out.exists():
         parser.error(f"Output already exists: {out}")
     cv2.setNumThreads(2)
     config = load_json(args.config or module/"zones.json")
-    data = load_dataset(project/"output/improved")
+    data = load_dataset(args.source if args.source is not None else project/"output/improved")
     zones = resolve_zones(config,data["calibration"])
     result = analyze(data,zones,config["analysis"])
     if args.mode != "baseline":
