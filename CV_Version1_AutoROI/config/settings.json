@@ -12,7 +12,7 @@
       "offset_seconds": 0.0
     },
     "zoom": {
-      "video": "input/zoom.MOV",
+      "video": "input/zoom.mp4",
       "roi": "config/zoom_roi.json",
       "offset_seconds": 0.0
     }

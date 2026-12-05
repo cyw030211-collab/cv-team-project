@@ -259,7 +259,7 @@ def select_lines(frame,camera,names,existing=None):
                 return
             name = names[index]
             history.append((index,selected.get(name)))
-            selected[name] = dict(pixels=segment,method=method)
+            selected[name] = dict(pixels=np.asarray(segment, dtype=float).tolist(),method=method)
             message = f'{name}: {method}'
             index = (index+1)%len(names)
 

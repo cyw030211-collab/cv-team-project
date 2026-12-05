@@ -1,4 +1,4 @@
-﻿import sys
+import sys
 import unittest
 from pathlib import Path
 
@@ -9,11 +9,37 @@ from audio_sync import estimate
 from field_geometry import dimensions
 from field_lines import fit_lines, line_catalog, line_errors, refine, transform_points
 from field_map import make_map, pixel
-from improved_tracks import bins, combine, stitch, synchronization
+from improved_tracks import bins, combine, retain_overlapping_tracks, stitch, synchronization
 from trajectory_filter import smooth
 
 
 class ImprovedTests(unittest.TestCase):
+    def test_overlap_follows_motion_across_roi_and_recovers_ids_after_split(self):
+        mapping = {'zoom_a':1, 'zoom_b':2, 'zoom_c':3, 'wide_a':1, 'zoom_noise':4}
+
+        def observation(frame, key, x, roi_distance=1.):
+            return dict(camera=key.split('_')[0],key=key,t=frame/20,x=x,y=2.,
+                        box=[10,10,30,50],kept=1,roi_distance=roi_distance)
+
+        rows = [observation(i,'zoom_a',3.2+i*.1) for i in range(8)]
+        rows += [observation(i,'zoom_b',5.4-i*.17) for i in range(8)]
+        rows += [observation(i,'zoom_a',4.+i/20) for i in range(8,18)]
+        rows += [observation(i,'wide_a',4.+i/20,-1.) for i in range(18,42)]
+        rows += [observation(20,'zoom_noise',5.1)]
+        rows += [observation(i,'zoom_a',6.-(i-42)*.2,-.1) for i in range(42,52)]
+        rows += [observation(i,'zoom_c',6.+(i-42)*.2,-.1) for i in range(42,52)]
+        measured = [dict(frame=round(r['t']*20),timestamp=r['t'],global_id=mapping[r['key']],
+                         x_raw=r['x'],y_raw=r['y'],x_m=r['x'],y_m=r['y'],status='measured')
+                    for r in rows]
+        final = retain_overlapping_tracks(measured,measured,rows,mapping,0,20,52)
+        hidden = [r for r in final if r['status']=='occluded_overlap']
+        self.assertEqual([r['frame'] for r in hidden],list(range(8,42)))
+        self.assertTrue(all(r['global_id']==2 and r['occluded_by']==1 for r in hidden))
+        self.assertAlmostEqual(hidden[-1]['x_m'],6.05)
+        self.assertFalse(any(r['global_id']==4 for r in final))
+        self.assertEqual({(r['recovered_from'],r['global_id']) for r in final if r['frame']==45},
+                         {(3,1),(1,2)})
+
     def test_confirmed_occlusion_keeps_id_and_unconfirmed_gap_stays_empty(self):
         rows = [dict(frame=i,timestamp=i/20,global_id=7,x_raw=i/20,y_raw=2.,local_key=key)
                 for i,key in [(0,'before'),(1,'before'),(34,'after'),(35,'after'),(68,'unrelated')]]

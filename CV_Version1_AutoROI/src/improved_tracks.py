@@ -1,4 +1,4 @@
-﻿"""Reprocess legacy pixel tracks with a shared world ROI and auditable matching."""
+"""Reprocess legacy pixel tracks with a shared world ROI and auditable matching."""
 import csv
 from collections import defaultdict
 
@@ -331,6 +331,177 @@ def export_row(r,k,t,gid,match_confidence=0,position=None,uncertainty=None):
                 position_uncertainty=uncertainty if uncertainty is not None else r['position_uncertainty'],
                 match_confidence=match_confidence,source_timestamp=r['timestamp'],
                 foot_x=r['foot_x'],foot_y=r['foot_y'])
+
+
+def zoom_boxes_overlap(a, b):
+    a, b = np.asarray(a['box']), np.asarray(b['box'])
+    overlap = np.maximum(0, np.minimum(a[2:], b[2:]) - np.maximum(a[:2], b[:2]))
+    return np.prod(overlap) >= .20 * min(np.prod(a[2:]-a[:2]), np.prod(b[2:]-b[:2]))
+
+
+def split_direction_cost(before, after):
+    """Compare directions without letting uncertain speeds dominate the assignment."""
+    speeds = np.linalg.norm(before)*np.linalg.norm(after)
+    direction = 0. if speeds<.25 else 1.-float(np.clip(before@after/speeds,-1.,1.))
+    return direction+.2*min(2.,abs(np.linalg.norm(before)-np.linalg.norm(after)))
+
+
+def retain_overlapping_tracks(final, merged, rows, mapping, start, fps, frame_count):
+    """Follow two established IDs through a shared observation and a later split."""
+    zoom = [dict(r,kept=1) for r in rows if r['camera']=='zoom' and r['key'] in mapping]
+    zoom_frames, _ = bins(zoom,start,start+(frame_count-1)/fps,fps,mapping)
+    zoom_frames = {k:{r['chain']:r for r in group} for k,group in zoom_frames.items()}
+    measured, output, first_seen = defaultdict(dict), defaultdict(dict), {}
+    for r in merged:
+        measured[r['frame']][r['global_id']] = r
+        first_seen[r['global_id']] = min(first_seen.get(r['global_id'],r['frame']),r['frame'])
+    for r in final:
+        output[r['frame']][r['global_id']] = r
+
+    # A short fragment next to another player is not enough to establish a second ID.
+    confirmation_frames = max(3, int(np.ceil(.30*fps)))
+    confirmed, independent_since = {}, {}
+    for frame in range(frame_count):
+        observations = measured[frame]
+        ids = list(observations)
+        positions = np.array([[observations[gid]['x_raw'],observations[gid]['y_raw']] for gid in ids])
+        if not ids:
+            independent_since.clear()
+            continue
+        distances = np.linalg.norm(positions[:,None]-positions[None,:],axis=2)
+        independent = {gid for gid,count in zip(ids,(distances<.75).sum(axis=1)) if count==1}
+        independent_since = {gid:independent_since.get(gid,frame) for gid in independent}
+        for gid, first in independent_since.items():
+            if frame-first+1>=confirmation_frames:
+                confirmed.setdefault(gid,frame)
+
+    identities, groups, previous = {}, {}, {}
+    history = defaultdict(list)
+    for frame in range(frame_count):
+        zoom_now = zoom_frames.get(frame,{})
+        observations = measured[frame]
+        # An observed Wide track can carry the same identity after it leaves the Zoom ROI.
+        visible = {identities.get(gid,gid):gid for gid in observations if identities.get(gid,gid) is not None}
+        pairs = defaultdict(list)
+        disappeared = previous.keys()-visible.keys()
+        for missing in disappeared:
+            for survivor in previous.keys() & visible.keys():
+                a,b = previous[missing],previous[survivor]
+                if any(confirmed.get(r['chain'],frame)>=frame for r in (a,b)):
+                    continue
+                current = observations[visible[survivor]]
+                displacement = np.linalg.norm(np.array([current['x_raw'],current['y_raw']])-point(b))
+                if (zoom_boxes_overlap(a,b) and np.linalg.norm(point(a)-point(b))<=.75 and displacement<=1.2):
+                    pairs[survivor].append(missing)
+        counts = defaultdict(int)
+        for candidates in pairs.values():
+            for gid in candidates:
+                counts[gid] += 1
+        occupied = {gid for group in groups for gid in group}
+        for survivor,candidates in pairs.items():
+            if len(candidates)==1 and counts[candidates[0]]==1:
+                pair = tuple(sorted((survivor,candidates[0])))
+                if not occupied.intersection(pair):
+                    motions = {gid:velocity(history[gid],True) if len(history[gid])>=2 else np.zeros(2)
+                               for gid in pair}
+                    groups[pair] = (motions, point(previous[survivor]))
+                    occupied.update(pair)
+
+        split_options = defaultdict(list)
+        for pair, (_, shared) in groups.items():
+            seen = [gid for gid in pair if gid in visible]
+            if len(seen)!=1:
+                continue
+            survivor = visible[seen[0]]
+            for raw_gid,r in observations.items():
+                if raw_gid in identities or raw_gid in occupied or first_seen[raw_gid]!=frame:
+                    continue
+                if confirmed.get(raw_gid,frame_count)>frame+round(.75*fps):
+                    continue
+                distance = np.linalg.norm(np.array([r['x_raw'],r['y_raw']])-shared)
+                a,b = zoom_now.get(raw_gid),zoom_now.get(survivor)
+                if distance<=1.2 and (a is None or b is None or zoom_boxes_overlap(a,b) or distance<=.65):
+                    split_options[pair].append(raw_gid)
+
+        claimed = defaultdict(int)
+        for options in split_options.values():
+            for gid in options:
+                claimed[gid] += 1
+        marker_groups = {}
+        for pair,(motions,shared) in list(groups.items()):
+            seen = [gid for gid in pair if gid in visible]
+            if not seen:
+                # Keep the identities available even when there is no position to draw.
+                continue
+            options = split_options[pair]
+            if len(seen)==2:
+                sources = [visible[gid] for gid in pair]
+            elif len(options)==1 and claimed[options[0]]==1:
+                sources = [visible[seen[0]],options[0]]
+                if seen[0]!=pair[0]:
+                    sources.reverse()
+            else:
+                raw_gid = visible[seen[0]]
+                display = output[frame].get(raw_gid)
+                if display is not None:
+                    groups[pair] = motions,np.array([display['x_m'],display['y_m']])
+                    marker_groups[raw_gid] = pair
+                continue
+
+            departures = []
+            for raw_gid in sources:
+                current = observations[raw_gid]
+                future = [measured[k][raw_gid] for k in range(frame+1,min(frame_count,frame+round(.3*fps)+1))
+                          if raw_gid in measured[k]]
+                end = future[-1] if future else current
+                dt = end['timestamp']-current['timestamp']
+                origin = np.array([current['x_raw'],current['y_raw']])
+                departures.append((np.array([end['x_raw'],end['y_raw']])-origin)/dt if dt>0 else np.zeros(2))
+            direct = sum(split_direction_cost(motions[gid],v) for gid,v in zip(pair,departures))
+            swapped = sum(split_direction_cost(motions[gid],v) for gid,v in zip(pair,departures[::-1]))
+            if swapped+.5<direct:
+                sources.reverse()
+            # Retire the previous source for either ID before assigning the split.
+            for raw_gid, gid in list(identities.items()):
+                if gid in pair and raw_gid not in sources:
+                    identities[raw_gid] = None
+            for gid in pair:
+                if gid not in sources and gid not in identities:
+                    identities[gid] = None
+            identities.update(zip(sources,pair))
+            del groups[pair]
+
+        rendered = {}
+        for raw_gid,r in output[frame].items():
+            gid = identities.get(raw_gid,raw_gid)
+            if gid is None or (raw_gid not in identities and raw_gid not in confirmed):
+                continue
+            if gid!=raw_gid:
+                r = dict(r,global_id=gid,recovered_from=raw_gid)
+            rendered[gid] = r
+        for raw_gid,pair in marker_groups.items():
+            gid = identities.get(raw_gid,raw_gid)
+            if gid not in rendered:
+                continue
+            display = rendered[gid]
+            hidden = next(member for member in pair if member!=gid)
+            rendered[gid] = dict(display,overlap_ids=pair)
+            rendered[hidden] = dict(
+                display,global_id=hidden,x_raw='',y_raw='',local_key='',confidence='',
+                match_confidence='',position_uncertainty='',observed=0,
+                status='occluded_overlap',occluded_by=gid,
+            )
+            rendered[hidden].pop('recovered_from',None)
+        output[frame] = rendered
+        previous = {}
+        for raw_gid,r in zoom_now.items():
+            gid = identities.get(raw_gid,raw_gid)
+            if gid is None or raw_gid not in observations:
+                continue
+            previous[gid] = r
+            if gid not in occupied:
+                history[gid] = (history[gid]+[r])[-max(2,round(.3*fps)):]
+    return [r for frame in sorted(output) for r in output[frame].values()]
 
 
 def combine(rows,start,end,fps,config):
