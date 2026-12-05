@@ -1,0 +1,5 @@
+{
+  "birth_grouped_fraction": 0.65,
+  "retain_grouped_fraction": 0.55,
+  "below_retention_expire_s": 4
+}
