@@ -8,6 +8,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 from calibration import BASE
+from field_geometry import analysis_boundary, dimensions
 from world_homography import load_json
 
 
@@ -103,9 +104,10 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
         raise ValueError(f'{cam}: invalid frame timestamps')
     H = np.asarray(cal[f'H_{cam}_to_world'])
     L,W = cal['soccer_dimensions_m']
-    tolerance = config['field_tolerance_m']
+    track_bounded = 'track_outer' in cal['regions']
+    tolerance = 0 if track_bounded else config['field_tolerance_m']
     roi = np.asarray(cal['zoom_owned'],np.float32)
-    field = np.asarray(cal['regions']['soccer'],np.float32)
+    field = analysis_boundary(cal)
     rows,rejected = [],[]
     for r in read_csv(folder / f'{cam}_raw_tracks.csv'):
         frame = int(r['frame_id'])
@@ -132,7 +134,7 @@ def transform(cam, cal, sync, config, source=BASE, appearance_source=None):
             rejected.append(dict(info,reason='extreme_world_coordinate'))
             continue
         if cv2.pointPolygonTest(field,(x,y),True)<-tolerance:
-            rejected.append(dict(info,reason='outside_soccer_field'))
+            rejected.append(dict(info,reason='outside_track' if track_bounded else 'outside_soccer_field'))
             continue
         jac = (H[:2,:2]-np.outer([x,y],H[2,:2]))/xy1[2]
         try:
@@ -289,7 +291,43 @@ def recovery_cost(aa,bb,motions,dt,long_gap):
     return cost, 'one_frame_overlap' if overlap else 'long_gap'
 
 
-def stitch(rows,gap,long_gap=2.0):
+def track_ring():
+    """Outer and inner running-track polygons, or None when the site has no track."""
+    track = dimensions().get('running_track')
+    if not track:
+        return None
+    return tuple(np.asarray(track[k],np.float32) for k in ('outer_m','inner_m'))
+
+
+def on_track(r, ring):
+    xy = (float(r['x']),float(r['y']))
+    return (cv2.pointPolygonTest(ring[0],xy,False)>=0
+            and cv2.pointPolygonTest(ring[1],xy,False)<0)
+
+
+def track_gap_cost(aa,bb,motions,dt,options):
+    """Join Wide-only running-track fragments split by short detector misses.
+
+    Far track users are small and partly hidden by the fence, so the detector
+    drops them for a few frames. The gate grows with the gap, and the caller
+    still refuses ambiguous candidates.
+    """
+    if not 1e-6<dt<=options.get('gap_s',1.5):
+        return None
+    # Fragments too short for a velocity estimate are treated as standing still.
+    still = lambda r:(point(r),np.zeros(2))
+    (a,v),(b,u) = (motions[0] or still(aa[-1])),(motions[1] or still(bb[0]))
+    if max(np.linalg.norm(v),np.linalg.norm(u))>9:
+        return None
+    radius = options.get('gate_m',1.0)+options.get('gate_m_per_s',1.2)*dt
+    error = max(np.linalg.norm(a+v*dt-b),np.linalg.norm(b-u*dt-a))
+    if error>radius or np.linalg.norm(b-a)>9*dt+radius:
+        return None
+    appearance = appearance_cost(aa[-1],bb[0])
+    return error/radius+.15*min(np.linalg.norm(v-u)/4,1)+.1*appearance, 'track_gap'
+
+
+def stitch(rows,gap,long_gap=2.0,track=None):
     grouped = defaultdict(list)
     for r in rows:
         grouped[r['key']].append(r)
@@ -301,6 +339,7 @@ def stitch(rows,gap,long_gap=2.0):
     cost = np.full((len(keys),len(keys)),1e6)
     methods = {}
     records = []
+    ring = track_ring() if track else None
     for i,a in enumerate(keys):
         aa = grouped[a]
         for j,b in enumerate(keys):
@@ -310,6 +349,11 @@ def stitch(rows,gap,long_gap=2.0):
                 continue
             if team_conflict(aa[-1],bb[0]):
                 continue
+            if (ring is not None and dt>1e-6 and on_track(aa[-1],ring) and on_track(bb[0],ring)):
+                joined = track_gap_cost(aa,bb,(motion[a][1],motion[b][0]),dt,track)
+                if joined is not None:
+                    cost[i,j],methods[i,j] = joined[0],(joined[1],dt)
+                    continue
             if not 1e-6<dt<=gap:
                 recovery = recovery_cost(aa,bb,(motion[a][1],motion[b][0]),dt,long_gap)
                 if recovery is not None:
@@ -633,7 +677,8 @@ def aligned_point(row, timestamp, velocities):
 
 
 def combine(rows,start,end,fps,config):
-    chain,stitched = stitch(rows,config['tracklet_gap_s'],config.get('tracklet_long_gap_s',2.0))
+    chain,stitched = stitch(rows,config['tracklet_gap_s'],config.get('tracklet_long_gap_s',2.0),
+                            config.get('track_stitch'))
     frames,n = bins(rows,start,end,fps,chain)
     temporal = defaultdict(list)
     for k,rs in sorted(frames.items()):

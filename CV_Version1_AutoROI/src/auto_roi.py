@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 import cv2
 import numpy as np
-from field_lines import fit_lines, line_errors, line_names, select_lines
+from field_geometry import dimensions
+from field_lines import camera_world_matrices, fit_lines, line_errors, line_names, select_lines
 from png_io import save_png
 from roi_filter import draw_regions
 
@@ -115,6 +116,16 @@ def make_rois(poly,H,wide_shape,zoom_shape):
     return wide,zoom
 
 
+def add_track_boundary(roi, cfg, image_to_world):
+    track = cfg.get('running_track')
+    if track:
+        roi['track_outer_px'] = project(track['outer_m'], np.linalg.inv(image_to_world)).tolist()
+        for region in roi['regions']:
+            if region['name'] == 'soccer' and region['mode'] == 'include':
+                region['name'] = 'zoom_owned'
+    return roi
+
+
 def confirm(wide,zoom,wr,zr):
     window='Verify auto ROI'
     images=[]
@@ -182,6 +193,10 @@ def main():
         info = path.stat()
         sources[cam] = dict(path=str(path),size=info.st_size,mtime_ns=info.st_mtime_ns)
     wr,zr=make_rois(poly,H,wide.shape,zoom.shape)
+    field = dimensions()
+    matrices = camera_world_matrices(field, wide_lines, wide.shape[:2][::-1], H)
+    for camera, roi in [('wide',wr), ('zoom',zr)]:
+        add_track_boundary(roi, field, matrices[camera])
     depth = H[2]@np.r_[poly[0],1.]
     if np.linalg.slogdet(H)[0]*depth<0:
         raise ValueError('Field orientation reverses between cameras. Check that near/far and left/right name the same physical sides.')

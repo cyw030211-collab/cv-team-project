@@ -25,7 +25,7 @@ python src/auto_roi.py --improved --wide-start 5 --zoom-start 5
 2. N/B로 선 이름을 넘기고, X로 삭제하고, U로 되돌린다. near는 두 카메라에서 같은 실제 골대다. left와 right도 같은 물리적 터치라인을 기준으로 한다.
 3. 각 창에서 Enter로 선을 확정한다. AutoROI는 두 영상의 선을 직접 맞춰 Zoom에서 Wide로 변환한다.
 4. Zoom이 담당할 지면 영역의 둘레를 클릭한 다음 미리보기에서 Enter로 저장한다. 결과는 output/improved/registration에 저장된다.
-전체 영상은 확대 담당 Polygon 내부의 객체를 제외하고, 확대 영상은 지정 Polygon 내부 객체만 유지한다. 나머지 전체 영상은 유지되므로 운동장 밖의 사람이 포함될 경우 별도 include 영역을 추가할 수 있다. 기존 roi_selector.py는 수동 설정용으로 남겨 둔다. 자동 설정은 고정 카메라와 동일 지면을 전제로 하며 영상 변경 시 다시 실행한다. 렌즈 왜곡이나 흔들림이 큰 영상은 사전 보정 필요.
+두 카메라 모두 육상 트랙 바깥 경계까지 분석한다. 그 안에서 Zoom은 지정한 담당 구역을, Wide는 나머지 구역을 맡는다. 원본 검출 CSV에는 경계에서 제외한 관측도 기록한다. 고정 카메라의 위치·각도나 영상이 바뀌면 AutoROI를 다시 실행한다.
 
 ## 실행
 ```powershell
@@ -33,7 +33,7 @@ python src/main.py --camera wide --limit 100 --preview
 python src/main.py --camera zoom --limit 100 --preview
 python src/main.py --camera both
 ```
-각 실행은 해당 카메라의 결과 파일을 덮어쓴다. --limit 없이 실행하면 전체 영상 처리. --preview 중 Esc로 중단 가능. 각 영상은 순차 처리하며 독립 tracker를 사용한다.
+각 실행은 해당 카메라의 결과 파일을 덮어쓴다. 검출은 `settings.json`의 `detect_fps`(기본 20, 맵과 같은 속도) 간격으로 수행하며, 나머지 프레임은 디코딩만 하고 넘긴다. `--detect-fps 0`이면 모든 프레임을 검출한다. ByteTrack의 `track_buffer`는 검출한 프레임 수 기준이므로 `detect_fps`를 바꾸면 함께 조정한다(20fps에서 40 = 2초). `quantize: 16`은 CUDA에서 FP16 추론을 쓴다. 멀리 있는 트랙 이용자를 위해 Wide만 `cameras.wide.detector.imgsz` 2560으로 검출한다. `*_detected.mp4`는 `detected_video_scale`(기본 0.5) 크기로 저장한다. `improved_settings.json`의 `track_stitch`는 트랙 위에서 검출이 끊긴 구간(최대 1.5초)을 같은 사람으로 잇는 기준이다. --limit 없이 실행하면 전체 영상 처리. --preview 중 Esc로 중단 가능. 각 영상은 순차 처리하며 독립 tracker를 사용한다.
 
 ## 출력
 output/wide 및 output/zoom에 detected.mp4, tracks.csv, raw_tracks.csv, reference.png, metadata.json, detection_stats.csv 저장. ROI가 있으면 roi_preview.png 및 roi_used.json 추가. raw_tracks는 ROI 이전의 **ID가 부여된** 추적 결과이며 모든 원시 YOLO 후보는 아니다. detection_stats의 detections는 track API 반환 박스 수이며 추적 이전 검출 수를 보장하지 않는다.
@@ -63,6 +63,20 @@ python src/auto_roi.py --improved --wide-start 5 --zoom-start 5
 python src/main.py --camera both --improved --wide-start 5 --zoom-start 5
 python src/calibration.py
 python src/improved_map.py --track-source improved --appearance --zoom-offset 0
+python src/grid_flow.py
+~~~
+
+지도와 군집 히트맵의 범위는 축구장, 트랙, 양쪽 골대 뒤 공간을 포함한 트랙 외곽 전체다. `config/field_dimensions.json`의 `running_track.outer_m`과 `inner_m`은 현재 Wide 기준 영상을 경기장 좌표로 변환해 추정한 둘레 점들이다. 일부 가려진 곡선은 근사했으며 현장 실측값으로 교체할 수 있다. `calibration/wide_calibration_overlay.png`의 자홍색 선으로 원본 위 경계를 확인한다. 지도는 경계 내부 전체를 그리며, 카메라 사각지대의 점유 상태는 알 수 없다.
+
+`grid_flow.py`는 트랙 안쪽 경계(`inner_m`) 안쪽(축구장과 골대 뒤 공간)에서만 그리드 교차, 군집 후보, 군집 히트맵을 계산한다. 트랙(바깥 경계와 안쪽 경계 사이)에 있는 사람은 군집 계산에서 제외하고, `grid_flow.mp4`에 흰 점, Global ID, 최근 1.5초 이동 궤적으로 따로 표시한다. 트랙도 군집 계산에 넣으려면 `--no-track-as-objects`를 사용한다.
+
+맵에는 트랙 레인 구분선(`running_track.lanes`, 기본 8레인)과 농구 코트(`basketball_court`)도 그린다. 코트 위치는 Wide 기준 영상의 코트 모서리를 `H_wide_to_world`로 변환해 추정한 값이다. 라인은 FIBA 규격 비율로 그리며, 실측값이 있으면 `config/field_dimensions.json`에서 바꾼다. `final_map.mp4`, `*_only_map.mp4`, `merged_raw_map.mp4`, `grid_flow.mp4` 오른쪽에는 구역별 현재 인원 표(축구장·농구장·트랙·기타·전체)를 붙인다. 축구장은 터치라인과 골라인 안쪽이고, 기타는 트랙 안쪽에 있지만 축구장과 농구장 밖인 공간과 트랙 바깥이다. 겹쳐서 점 하나로 표시된 사람도 각각 센다. 한글은 맑은 고딕(`C:/Windows/Fonts/malgun.ttf`)으로 쓰며, 글꼴이 없으면 영어로 표시한다.
+
+기존 `output/improved`의 전체 프레임 검출 CSV를 재사용하여 별도 폴더에 결과를 생성하려면 다음 명령을 사용한다. 기존 CSV를 만든 영상과 등록 정보가 일치해야 한다.
+
+~~~powershell
+..\.venv-gpu\Scripts\python.exe src/improved_map.py --track-source improved --appearance --zoom-offset 0 --output-dir output/track_extent
+..\.venv-gpu\Scripts\python.exe src/grid_flow.py --input output/track_extent/map/final_tracks.csv --output-dir output/track_extent/grid_flow
 ~~~
 
 오프셋 0은 두 영상의 5초 시점이 같은 장면일 때 사용한다. calibration.py는 Wide를 경기장 미터 좌표에 맞춘 뒤 직접 정합을 연결해 Zoom의 미터 좌표를 구한다. 라인별 오차와 경기장 오버레이도 저장한다. improved_map.py는 같은 보정을 실행하므로 맵을 바로 만들 때는 calibration.py 실행을 생략할 수 있다. 독립 검증 오차는 별도 측정이 필요하다.

@@ -7,6 +7,7 @@
   "zoom_world_polygon": null,
   "tracklet_gap_s": 0.45,
   "tracklet_long_gap_s": 2.0,
+  "track_stitch": {"gap_s": 1.5, "gate_m": 1.0, "gate_m_per_s": 1.2},
   "association_gate_m": 1.2,
   "measurement_std_m": {"wide": 0.55, "zoom": 0.35}
 }

@@ -5,8 +5,8 @@ import csv
 import numpy as np
 
 from auto_roi import project, reference, validate_polygon
-from field_geometry import IMPROVED, ROOT, dimensions
-from field_lines import fit_lines, line_catalog, line_errors, overlay
+from field_geometry import IMPROVED, ROOT, dimensions, field_regions
+from field_lines import camera_world_matrices, line_catalog, line_errors, overlay
 from png_io import save_png
 from world_homography import load_json, save_json
 
@@ -22,8 +22,9 @@ def stats(errors):
                 median=float(np.median(e)),max=float(e.max()),errors=e.tolist())
 
 
-def calibrate(threshold=.3):
-    out = IMPROVED/'calibration'
+def calibrate(threshold=.3, out=None):
+    if out is None:
+        out = IMPROVED/'calibration'
     improved_reg = IMPROVED/'registration/registration.json'
     reg_path = improved_reg if improved_reg.is_file() else BASE/'registration/registration.json'
     if not reg_path.is_file():
@@ -43,8 +44,7 @@ def calibrate(threshold=.3):
     L,W = cfg['length_m'],cfg['width_m']
     frames = {cam:reference(path,reg['reference_times_s'][cam]) for cam,path in videos.items()}
     observations = reg['line_observations']
-    wide_to_world = fit_lines(observations['wide'],catalog,frames['wide'].shape[:2][::-1],(L,W))
-    matrices = {'wide':wide_to_world,'zoom':wide_to_world@np.asarray(reg['H_zoom_to_wide'])}
+    matrices = camera_world_matrices(cfg, observations['wide'], frames['wide'].shape[:2][::-1], reg['H_zoom_to_wide'])
     roi_path = reg_path.parent/'zoom_roi.json' if reg_path==improved_reg else ROOT/'config/zoom_roi.json'
     roi = load_json(roi_path)
     polygon = next(r['polygon'] for r in roi['regions'] if r['mode']=='include')
@@ -71,7 +71,7 @@ def calibrate(threshold=.3):
     cal = dict(H_wide_to_world=matrices['wide'].tolist(),H_zoom_to_world=matrices['zoom'].tolist(),
                reference_sizes={c:list(frames[c].shape[:2][::-1]) for c in CAMERAS},
                field_dimensions=cfg,soccer_dimensions_m=[L,W],method='direct_field_lines',
-               regions={'soccer':[[0,0],[L,0],[L,W],[0,W]]},zoom_owned=ownership.tolist())
+               regions=field_regions(cfg),zoom_owned=ownership.tolist())
     report = dict(selected='direct_field_lines',cameras=metrics,dimensions_verified=cfg['dimensions_verified'],
                   independent_validation=False,threshold_m=threshold,
                   reference_times_s=reg['reference_times_s'],

@@ -1,13 +1,14 @@
 ﻿"""Run improved field mapping from existing tracking CSVs, leaving baseline outputs intact."""
 import argparse
 from collections import Counter, defaultdict
+from pathlib import Path
 import shutil
 
 import cv2
 import numpy as np
 
 from calibration import BASE, CAMERAS, calibrate, stats
-from field_geometry import ROOT, IMPROVED
+from field_geometry import ROOT, IMPROVED, limit_filtered_positions
 from field_map import make_map
 from improved_tracks import (
     bins, combine, export_row, read_csv, retain_overlapping_tracks, synchronization, transform, write_csv,
@@ -109,6 +110,7 @@ def main():
     p.add_argument('--preview',action='store_true')
     p.add_argument('--skip-video-diagnostics',action='store_true')
     p.add_argument('--track-source',choices=('baseline','improved'),default='baseline')
+    p.add_argument('--output-dir', type=Path, default=IMPROVED, help='Destination for map and analysis results')
     p.add_argument('--appearance',action='store_true',help='Sample upper-body HSV features from the original videos')
     p.add_argument('--threshold-m',type=float,default=.3,help='World homography RANSAC threshold in metres')
     a=p.parse_args()
@@ -122,13 +124,13 @@ def main():
     sync=synchronization(settings,a.zoom_offset) if a.mode=='full' else {'scale':1.,'offset_s':0.,'verified_by_event':False}
     if a.mode=='full' and not sync['verified_by_event']:
         print('WARNING: synchronization is unverified. Fused outputs are provisional.')
-    folders={name:IMPROVED/name for name in ('registration','calibration','wide','zoom','world_tracks','merged','diagnostics','map','evaluation')}
+    folders={name:a.output_dir/name for name in ('registration','calibration','world_tracks','merged','diagnostics','map','evaluation')}
     for folder in folders.values():
         folder.mkdir(parents=True,exist_ok=True)
     baseline_registration = BASE/'registration/registration.json'
     if baseline_registration.is_file():
         shutil.copy2(baseline_registration,folders['registration']/'baseline_registration.json')
-    cal,report=calibrate(threshold=a.threshold_m)
+    cal,report=calibrate(threshold=a.threshold_m, out=folders['calibration'])
     out=folders['map']
     bg,c=make_map(cal,a.ppm,a.orientation)
     save_json(out/'world_calibration.json',cal)
@@ -191,6 +193,7 @@ def main():
         merged,fps,rts=a.filter=='rts',max_speed=12,occlusion_links=occlusion_links,
         occlusion_gap=settings.get('tracklet_long_gap_s',2.0))
     final=retain_overlapping_tracks(final,merged,rows,mapping,start,fps,n)
+    final = limit_filtered_positions(final, cal)
     recoveries = {}
     for r in final:
         if 'recovered_from' in r:
@@ -222,7 +225,7 @@ def main():
         overlap_observations=sum(abs(r['roi_distance'])<=settings['buffer_m'] for r in rows),
         camera_selection_duplicates=len(duplicates),sync=sync,
         ground_truth_metrics='Unavailable: no surveyed point/person/detection ground truth'))
-    print(f'Saved improved map and diagnostics to {IMPROVED}')
+    print(f'Saved improved map and diagnostics to {a.output_dir}')
 
 
 if __name__=='__main__':

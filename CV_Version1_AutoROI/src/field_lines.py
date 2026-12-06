@@ -3,7 +3,7 @@ import cv2
 import numpy as np
 from scipy.optimize import least_squares
 
-from field_geometry import markings
+from field_geometry import markings, field_regions
 
 BOUNDARY_LINES = ('near_goal_line','far_goal_line','left_touchline','right_touchline')
 
@@ -182,9 +182,18 @@ def line_errors(H, observations, catalog):
     return errors
 
 
+def camera_world_matrices(cfg, wide_lines, wide_size, zoom_to_wide):
+    wide = fit_lines(wide_lines, line_catalog(cfg), wide_size, (cfg['length_m'], cfg['width_m']))
+    return {'wide': wide, 'zoom': wide @ np.asarray(zoom_to_wide)}
+
+
 def overlay(frame,H,observations,cfg):
     result = frame.copy()
     inverse = np.linalg.inv(H)
+    for name, polygon in field_regions(cfg).items():
+        if name.startswith('track_'):
+            points = transform_points(polygon, inverse)
+            cv2.polylines(result, [np.rint(points).astype(np.int32)], True, (255, 110, 220), 3, cv2.LINE_AA)
     for shape in markings(cfg):
         try:
             points = transform_points(shape,inverse)

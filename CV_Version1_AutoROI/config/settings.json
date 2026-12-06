@@ -5,9 +5,13 @@
   "iou": 0.7,
   "device": null,
   "tracker": "config/bytetrack.yaml",
+  "quantize": 16,
+  "detect_fps": 20,
+  "detected_video_scale": 0.5,
   "cameras": {
     "wide": {
       "video": "input/wide.mp4",
+      "detector": {"imgsz": 2560},
       "background": "input/wide_back.png",
       "outside_roi_contrast": {
         "enabled": true,

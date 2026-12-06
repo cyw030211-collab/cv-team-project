@@ -52,6 +52,8 @@ def track_frame(model, frame, settings, outside_enhancer=None):
     kwargs = dict(persist=True, classes=[0], imgsz=settings['imgsz'],
                   conf=settings['conf'], iou=settings['iou'],
                   tracker=settings['tracker'], verbose=False)
+    if settings.get('quantize') is not None:
+        kwargs['quantize'] = settings['quantize']  # 16 = FP16 on CUDA; ignored as FP32 on CPU
     if settings.get('device') is not None:
         kwargs['device'] = settings['device']
     return model.track(frame, **kwargs)[0]
