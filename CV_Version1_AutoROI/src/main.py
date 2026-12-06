@@ -5,7 +5,7 @@ from pathlib import Path
 from contextlib import ExitStack
 import cv2
 from data_logger import csv_writer, save_json, STATS
-from detector import create_model, track_frame
+from detector import create_model, make_outside_roi_enhancer, track_frame
 from occlusion import OcclusionOverlay
 from png_io import save_png
 from tracker import extract_tracks
@@ -60,6 +60,14 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
                 print(f'{camera}: background unavailable ({background}); occlusion overlay disabled', flush=True)
         if roi and (roi['image_width'],roi['image_height']) != (w,h):
             raise ValueError('ROI resolution differs from video resolution')
+        contrast = cfg.get('outside_roi_contrast',{})
+        outside_enhancer = None
+        if contrast.get('enabled'):
+            # A request scoped to the exterior must never brighten the whole image.
+            settings = dict(settings,clahe=False)
+            outside_enhancer = make_outside_roi_enhancer(roi,frame.shape,contrast)
+            if outside_enhancer is None:
+                print(f'{camera}: no zoom_owned exclusion in ROI; exterior contrast skipped',flush=True)
         save_png(out / f'{camera}_reference.png', frame)
         if roi:
             save_png(out / f'{camera}_roi_preview.png', draw_regions(frame.copy(), roi))
@@ -71,7 +79,11 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
                     coordinate_system='original decoded image pixels, origin top-left, no undistortion',
                     timestamp_method='CAP_PROP_POS_MSEC with monotonic FPS fallback',offset_seconds=offset,
                     sync_verified=False,model=settings['model'],imgsz=settings['imgsz'],conf=settings['conf'],
-                    iou=settings['iou'],tracker=settings['tracker'],clahe=settings.get('clahe',False),
+                    iou=settings['iou'],tracker=settings['tracker'],
+                    clahe=outside_enhancer is not None or settings.get('clahe',False),
+                    clahe_scope=('outside_zoom_owned' if outside_enhancer else
+                                 'full_frame' if settings.get('clahe') else 'off'),
+                    outside_roi_contrast=contrast,
                     start_frame=frame_id,start_seconds_requested=start_seconds)
         model = create_model(settings)
         vis = Visualizer()
@@ -88,7 +100,7 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
                     ts = max(frame_id/fps,last_ts+1/fps)
                     fallback_count += 1
                 last_ts = ts
-                result = track_frame(model,frame,settings)
+                result = track_frame(model,frame,settings,outside_enhancer)
                 rows = extract_tracks(result,frame_id,ts,camera,offset)
                 selected = []
                 for r in rows:
@@ -102,7 +114,8 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
                     detections=len(result.boxes) if result.boxes is not None else 0,tracked=len(rows),kept=len(selected),
                     mean_confidence=sum(r['confidence'] for r in selected)/len(selected) if selected else ''))
                 display = occlusion.draw_rows(frame, rows, selected, roi, ts) if occlusion else selected
-                img=vis.draw(frame,display,roi,camera,frame_id,ts)
+                display_frame = result.orig_img if outside_enhancer is not None else frame
+                img=vis.draw(display_frame,display,roi,camera,frame_id,ts)
                 writer.write(img)
                 frame_id+=1
                 processed+=1

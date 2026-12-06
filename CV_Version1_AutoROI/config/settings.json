@@ -9,6 +9,12 @@
     "wide": {
       "video": "input/wide.mp4",
       "background": "input/wide_back.png",
+      "outside_roi_contrast": {
+        "enabled": true,
+        "gamma": 0.65,
+        "clip_limit": 3.0,
+        "tile_grid_size": 8
+      },
       "fence_polygon_normalized": [[0, 0.26], [1, 0.28], [1, 0.72], [0, 0.69]],
       "roi": "config/wide_roi.json",
       "offset_seconds": 0.0

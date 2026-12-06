@@ -88,6 +88,16 @@ python src/improved_map.py --orientation landscape --filter off --skip-video-dia
 
 ### 선택적 검출·추적 재실행
 
+Wide 영상의 트랙과 농구장 밝기는 `config/settings.json`의 `cameras.wide.outside_roi_contrast`에서 조절한다. `enabled: true`이면 실제 로드된 AutoROI의 `zoom_owned` 폴리곤 바깥에만 밝기 채널 CLAHE와 감마 보정을 적용한다. `wide_detected.mp4`와 미리보기에서 YOLO에 입력된 보정 화면 위에 검출 박스를 확인할 수 있다.
+
+| 설정 | 기본값 | 조절 방법 |
+|---|---:|---|
+| `gamma` | 0.85 | 트랙이 어두우면 0.75, 너무 밝으면 0.95를 시험한다. 1.0은 감마 보정 없이 CLAHE만 적용한다. |
+| `clip_limit` | 2.0 | 밝기는 적절한데 사람 윤곽이 흐리면 2.5, 바닥 무늬나 노이즈가 과하면 1.5를 시험한다. |
+| `tile_grid_size` | 8 | 가로·세로 각각의 타일 개수다. 먼저 8을 유지하고 밝기와 대비를 조정한다. |
+
+같은 장면에서 `enabled`를 `false`와 `true`로 바꾸며 비교할 때는 `python src/main.py --camera wide --improved --preview`를 사용한다. 이 비교는 추가 플래그 없이 실행한다. 기존 `--clahe`는 카메라별 외부 보정을 끈 상태에서 전체 프레임에 CLAHE를 적용하는 옵션이다. 실행할 때마다 Wide 검출 영상과 CSV가 갱신된다.
+
 ~~~powershell
 python src/main.py --camera both --improved --imgsz 1280
 python src/main.py --camera both --improved --model yolo11m.pt --imgsz 1600 --conf 0.15 --iou 0.7 --clahe

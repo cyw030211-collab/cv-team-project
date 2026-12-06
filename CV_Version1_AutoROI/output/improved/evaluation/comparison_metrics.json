@@ -38,84 +38,82 @@
   },
   "improved": {
     "status": {
-      "measured": 13375,
-      "interpolated": 266,
-      "rejected": 119,
-      "occluded_overlap": 224
+      "measured": 13412,
+      "rejected": 13,
+      "interpolated": 297,
+      "occluded_overlap": 81
     },
-    "observed_global_ids": 84,
+    "observed_global_ids": 64,
     "correction_m": {
-      "median": 0.10452906479032338,
-      "p90": 0.3508655510505463,
-      "p95": 0.5028748515985557,
-      "p99": 1.6357707668461028,
-      "max": 10.180146533464445
+      "median": 0.09174764782558788,
+      "p90": 0.27273859100258635,
+      "p95": 0.37170611102872786,
+      "p99": 0.699227724695517,
+      "max": 7.451180538556415
     },
     "raw_consecutive_jumps_m": {
-      "median": 0.06760420012844678,
-      "p90": 0.2294010727382155,
-      "p95": 0.3248119233379679,
-      "p99": 0.7181987277053244,
-      "max": 6.545216591997452
+      "median": 0.06353388450754957,
+      "p90": 0.21938007669976645,
+      "p95": 0.30438094982723646,
+      "p99": 0.5930538287463734,
+      "max": 7.0288511501653375
     },
-    "speeds_over_9_mps": 4,
+    "speeds_over_9_mps": 13,
     "track_length_rows": {
-      "median": 54.5,
-      "p90": 586.8000000000001,
-      "p95": 613.0,
-      "p99": 613.0,
-      "max": 613.0
+      "median": 44.0,
+      "p90": 773.5000000000002,
+      "p95": 959.1499999999994,
+      "p99": 1202.44,
+      "max": 1210.0
     },
-    "assigned_global_ids": 126,
-    "cross_camera_links": 13,
-    "local_stitches": 22
+    "assigned_global_ids": 130,
+    "cross_camera_links": 9,
+    "local_stitches": 38
   },
   "cameras": {
     "wide": {
-      "raw_local_ids": 115,
-      "field_local_ids": 90,
-      "field_rows": 20130,
+      "raw_local_ids": 302,
+      "field_local_ids": 111,
+      "field_rows": 36342,
       "team_observations": {
-        "Yellow": 5284,
-        "Unknown": 11384,
-        "White": 3462
+        "White": 19243,
+        "Unknown": 17099
       },
       "rejected": {
-        "outside_soccer_field": 3947
+        "outside_soccer_field": 36963
       },
       "frames_without_detector_boxes": 0,
       "frames_without_track_ids": 0,
-      "fps": 30.0,
+      "fps": 59.937,
       "timestamp_fallback_frames": 0
     },
     "zoom": {
-      "raw_local_ids": 83,
-      "field_local_ids": 71,
-      "field_rows": 16258,
+      "raw_local_ids": 168,
+      "field_local_ids": 66,
+      "field_rows": 33335,
       "team_observations": {
-        "Yellow": 989,
-        "White": 9747,
-        "Unknown": 5522
+        "Unknown": 17042,
+        "White": 16293
       },
       "rejected": {
-        "outside_soccer_field": 389
+        "outside_soccer_field": 18693
       },
       "frames_without_detector_boxes": 0,
       "frames_without_track_ids": 0,
-      "fps": 30.0,
+      "fps": 59.998,
       "timestamp_fallback_frames": 0
     }
   },
   "calibration": "direct_field_lines",
-  "overlap_observations": 636,
-  "camera_selection_duplicates": 115,
+  "overlap_observations": 3479,
+  "camera_selection_duplicates": 240,
   "sync": {
     "scale": 1.0,
-    "offset_s": 0.27,
+    "offset_s": 0.0,
     "event_residuals_s": [],
     "verified_by_event": false,
     "drift_estimated": false,
-    "source": "initial_estimate"
+    "source": "cli"
   },
   "ground_truth_metrics": "Unavailable: no surveyed point/person/detection ground truth"
 }
