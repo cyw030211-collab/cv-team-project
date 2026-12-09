@@ -1,11 +1,8 @@
 ﻿"""Compatibility imports and entry point for world calibration."""
 import json
-from pathlib import Path
 
 from auto_roi import project
 
-ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT/'output/map'
 
 
 def load_json(path):

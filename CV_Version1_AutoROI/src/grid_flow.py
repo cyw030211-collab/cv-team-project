@@ -11,7 +11,7 @@ from uuid import uuid4
 import cv2
 import numpy as np
 
-from field_geometry import IMPROVED, dimensions
+from field_geometry import OUTPUT, dimensions
 from field_map import pixel
 from group_regions import RegionTracker, segment_regions
 from world_homography import load_json
@@ -465,8 +465,8 @@ def render_video(map_dir, destination, boundary, widths, tracks, events, groups,
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--input',type=Path,default=IMPROVED/'map/final_tracks.csv')
-    parser.add_argument('--output-dir',type=Path,default=IMPROVED/'grid_flow')
+    parser.add_argument('--input',type=Path,default=OUTPUT/'map/final_tracks.csv')
+    parser.add_argument('--output-dir',type=Path,default=OUTPUT/'grid_flow')
     parser.add_argument('--cols',type=int,help='Cells along world X (default: about 5 m per cell)')
     parser.add_argument('--rows',type=int,help='Cells along world Y (default: about 5 m per cell)')
     parser.add_argument('--margin-m',type=float,default=.6)

@@ -1,10 +1,12 @@
-﻿"""Render diagnostics without relying on frame numbers for camera synchronization."""
+"""Render diagnostics without relying on frame numbers for camera synchronization."""
+import json
 from collections import defaultdict
 from contextlib import ExitStack
 
 import cv2
 import numpy as np
 
+from field_geometry import OUTPUT
 from field_map import pixel
 from png_io import save_png
 
@@ -35,7 +37,46 @@ def writer(path,fps,size,stack):
     return out
 
 
-def comparison(root, out, diagnostics, final, rows, times, calibration, start, fps, settings):
+class DetectedVideo:
+    """Sequential reader of output/<camera>/<camera>_detected.mp4 addressed by original frame index."""
+
+    def __init__(self, camera, stack, source=OUTPUT):
+        meta = json.loads((source/camera/f'{camera}_metadata.json').read_text(encoding='utf-8'))
+        self.camera = camera
+        self.first = int(meta.get('start_frame', 0))
+        self.stride = int(meta.get('detect_stride', 1))
+        self.cap = open_video(source/camera/f'{camera}_detected.mp4', stack)
+        self.index, self.frame = -1, None
+
+    def at(self, original):
+        target = max(0, (original-self.first)//self.stride)
+        while self.index < target:
+            ok, frame = self.cap.read()
+            if not ok:
+                break
+            self.index, self.frame = self.index+1, frame
+        if self.frame is None:
+            raise RuntimeError(f'{self.camera}: detected video has no frames')
+        return self.frame
+
+
+def label(image, text):
+    cv2.rectangle(image, (0, 0), (12+11*len(text), 30), (0, 0, 0), -1)
+    cv2.putText(image, text, (8, 21), 0, .65, (255, 255, 255), 2, cv2.LINE_AA)
+    return image
+
+
+def comparison_layout(views, map_frame, cell=(960, 540)):
+    """Wide and zoom detections stacked on the left, the field map at full height on the right."""
+    w, h = cell
+    left = np.vstack([label(panel(v, cell), f'{c} detection') for c, v in views])
+    mh = 2*h
+    mw = round(map_frame.shape[1]*mh/map_frame.shape[0])//2*2
+    right = label(cv2.resize(map_frame, (mw, mh), interpolation=cv2.INTER_AREA), 'field map')
+    return np.hstack([left, right])
+
+
+def comparison(root, out, diagnostics, final, rows, times, calibration, start, fps, settings, detections=OUTPUT):
     groups = defaultdict(list)
     raw = defaultdict(list)
     for r in final:
@@ -48,8 +89,9 @@ def comparison(root, out, diagnostics, final, rows, times, calibration, start, f
     inverse = {c:np.linalg.inv(calibration[f'H_{c}_to_world']) for c in cams}
     with ExitStack() as stack:
         captures = {c:open_video(root/settings['cameras'][c]['video'],stack) for c in cams}
+        detected = {c:DetectedVideo(c,stack,detections) for c in cams}
         mapvideo = open_video(out/'final_map.mp4',stack)
-        combo = writer(out/'comparison.mp4',fps,(1440,360),stack)
+        combo = None
         repro = {c:writer(diagnostics/f'{c}_reprojection.mp4',fps,(960,540),stack) for c in cams}
         cache = {c:(-1,None) for c in cams}
         frame_idx = 0
@@ -71,7 +113,7 @@ def comparison(root, out, diagnostics, final, rows, times, calibration, start, f
                         raise RuntimeError(f'{cam}: video ended before timestamp table at frame {desired}')
                     previous+=1
                 cache[cam]=(previous,original)
-                views.append(panel(original))
+                views.append((cam,detected[cam].at(desired)))
                 annotated=original.copy()
                 for r in raw[cam,desired]:
                     cv2.circle(annotated,(round(r['foot_x']),round(r['foot_y'])),5,(0,215,255),-1)
@@ -85,7 +127,10 @@ def comparison(root, out, diagnostics, final, rows, times, calibration, start, f
                 cv2.putText(display,f'{cam} | raw foot: yellow | fused estimate: blue | {stamp:.2f}s',
                             (10,22),0,.52,(255,255,255),1)
                 repro[cam].write(display)
-            combo.write(np.hstack([*views,panel(map_frame)]))
+            frame = comparison_layout(views,map_frame)
+            if combo is None:
+                combo = writer(out/'comparison.mp4',fps,(frame.shape[1],frame.shape[0]),stack)
+            combo.write(frame)
             frame_idx+=1
 
 

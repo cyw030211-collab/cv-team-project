@@ -1,17 +1,17 @@
 """Build world calibration from the named soccer lines captured by AutoROI."""
 import argparse
 import csv
+from pathlib import Path
 
 import numpy as np
 
 from auto_roi import project, reference, validate_polygon
-from field_geometry import IMPROVED, ROOT, dimensions, field_regions
+from field_geometry import OUTPUT, ROOT, dimensions, field_regions
 from field_lines import camera_world_matrices, line_catalog, line_errors, overlay
 from png_io import save_png
 from world_homography import load_json, save_json
 
 CAMERAS = ('wide','zoom')
-BASE = ROOT/'output'
 
 
 def stats(errors):
@@ -24,32 +24,31 @@ def stats(errors):
 
 def calibrate(threshold=.3, out=None):
     if out is None:
-        out = IMPROVED/'calibration'
-    improved_reg = IMPROVED/'registration/registration.json'
-    reg_path = improved_reg if improved_reg.is_file() else BASE/'registration/registration.json'
+        out = OUTPUT/'calibration'
+    reg_path = OUTPUT/'registration/registration.json'
     if not reg_path.is_file():
-        raise SystemExit('Run python src/auto_roi.py --improved first to select the field lines.')
+        raise SystemExit('Run python src/auto_roi.py first to select the field lines.')
     reg = load_json(reg_path)
     if reg.get('method')!='direct_field_lines':
-        raise SystemExit('Run python src/auto_roi.py --improved to create direct Zoom-to-Wide line registration.')
+        raise SystemExit('Run python src/auto_roi.py to create direct Zoom-to-Wide line registration.')
     settings = load_json(ROOT/'config/settings.json')
     videos = {c:(ROOT/settings['cameras'][c]['video']).resolve() for c in CAMERAS}
     for cam,path in videos.items():
         info = path.stat()
-        identity = dict(path=str(path),size=info.st_size,mtime_ns=info.st_mtime_ns)
-        if identity!=reg['sources'][cam]:
-            raise SystemExit('Input videos changed. Run python src/auto_roi.py --improved again.')
+        saved = reg['sources'][cam]
+        # Compare the file itself, not its absolute path, so moving the project folder keeps the ROI valid.
+        if (path.name,info.st_size,info.st_mtime_ns)!=(Path(saved['path']).name,saved['size'],saved['mtime_ns']):
+            raise SystemExit('Input videos changed. Run python src/auto_roi.py again.')
     cfg = dimensions()
     catalog = line_catalog(cfg)
     L,W = cfg['length_m'],cfg['width_m']
     frames = {cam:reference(path,reg['reference_times_s'][cam]) for cam,path in videos.items()}
     observations = reg['line_observations']
     matrices = camera_world_matrices(cfg, observations['wide'], frames['wide'].shape[:2][::-1], reg['H_zoom_to_wide'])
-    roi_path = reg_path.parent/'zoom_roi.json' if reg_path==improved_reg else ROOT/'config/zoom_roi.json'
+    roi_path = reg_path.parent/'zoom_roi.json'
     roi = load_json(roi_path)
     polygon = next(r['polygon'] for r in roi['regions'] if r['mode']=='include')
-    improved_settings = load_json(ROOT/'config/improved_settings.json')
-    manual = improved_settings.get('zoom_world_polygon')
+    manual = load_json(ROOT/'config/map_settings.json').get('zoom_world_polygon')
     try:
         ownership = validate_polygon(manual if manual is not None else project(polygon,matrices['zoom']))
         roi_pixels = {cam:project(ownership,np.linalg.inv(H)).tolist() for cam,H in matrices.items()}

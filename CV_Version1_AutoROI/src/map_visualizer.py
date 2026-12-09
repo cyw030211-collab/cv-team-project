@@ -19,23 +19,23 @@ def id_color(gid):
     return tuple(int(v) for v in bgr)
 
 def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode='camera',
-           details=False,marker_size=7,text_scale=.6,save_trajectory=True,zone_counts=True):
+           details=False,marker_size=7,text_scale=.6,save_trajectory=True,zone_counts=True,side_panel=None):
     groups=defaultdict(list)
     for r in rows: groups[r['frame']].append(r)
     hist=defaultdict(lambda:deque(maxlen=max(2,round(2*fps))))
     panel=ZonePanel(c['height']) if zone_counts else None
     zones=load_zones(c) if zone_counts else None
-    width=c['width']+(panel.width if panel else 0)
+    width=c['width']+(panel.width if panel else 0)+(side_panel.width if side_panel else 0)
     writer=cv2.VideoWriter(str(out/f'{name}.mp4'),cv2.VideoWriter_fourcc(*'mp4v'),fps,(width,c['height']))
     if not writer.isOpened(): raise RuntimeError('Cannot open map video writer')
     traj=bg.copy(); prev={}
     try:
         for k in range(n):
-            img=bg.copy(); active=groups[k]; shown=[]
+            img=bg.copy(); active=groups[k]; shown=[]; shown_rows=[]
             for r in active:
                 if r['status']=='occluded_overlap':
                     continue
-                shown.append(((r['x_m'],r['y_m']),people_in(r)))
+                shown.append(((r['x_m'],r['y_m']),people_in(r))); shown_rows.append(r)
                 gid=r['global_id']; pt=pixel((r['x_m'],r['y_m']),c)
                 if not (0<=pt[0]<c['width'] and 0<=pt[1]<c['height']): continue
                 key=(gid,r['segment'])
@@ -44,6 +44,9 @@ def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode
                 if color_mode=='team': color={'Yellow':(30,235,255),'White':(245,245,245)}.get(r.get('team'),(160,160,160))
                 if color_mode=='speed':
                     level=int(np.clip(r['speed_mps']/8,0,1)*255); color=(255-level,100,level)
+                if color_mode=='activity' and 'activity' in r:  # maps without labels keep camera colours
+                    from action_classifier import ACTIVITY_HEX, bgr
+                    color=bgr(ACTIVITY_HEX.get(r.get('activity'),ACTIVITY_HEX['unknown']))
                 if key in prev and prev[key][0]==k-1: cv2.line(traj,prev[key][1],pt,color,1)
                 if key in prev and prev[key][0]!=k-1: hist[key].clear()
                 prev[key]=(k,pt); hist[key].append(pt)
@@ -56,6 +59,9 @@ def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode
                 label = f'ID {gid:03d}'
                 if 'overlap_ids' in r:
                     label = 'ID ' + ' / '.join(f'{member:03d}' for member in r['overlap_ids'])
+                if color_mode=='activity' and 'activity' in r:
+                    from action_classifier import ACTIVITY_SHORT
+                    label += ' ' + ACTIVITY_SHORT.get(r.get('activity'),'?')
                 if details:
                     label += (f" {r.get('local_key','')} {r.get('team','Unknown')} "
                               f"({r['x_m']:.1f},{r['y_m']:.1f}) {r['speed_mps']:.1f}m/s {r['status']}")
@@ -72,6 +78,8 @@ def render(bg,c,rows,n,fps,out,start,preview=False,*,name='final_map',color_mode
             cv2.putText(img,f'Time {start+k/fps:.2f}s | tracks {len(active)}',(10,22),cv2.FONT_HERSHEY_SIMPLEX,.55,(20,20,20),2)
             if panel:
                 img=attach(img,panel.render(count_zones(shown,zones)))
+            if side_panel:
+                img=attach(img,side_panel.render(shown_rows))
             writer.write(img)
             if preview:
                 h,w=img.shape[:2]; s=min(1,1200/w,750/h); cv2.imshow('Map',cv2.resize(img,(round(w*s),round(h*s)))); cv2.waitKey(1)

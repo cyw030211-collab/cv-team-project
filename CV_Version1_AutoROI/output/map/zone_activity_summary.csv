@@ -1,0 +1,19 @@
+﻿zone,zone_label,activity,activity_label,person_seconds,mean_people,peak_people,people,share_of_zone_pct
+soccer,축구장,individual_running,개인 달리기,5.2,0.09,1,1,0.9
+soccer,축구장,group_ball,집단 구기 활동,51.3,0.92,4,10,8.5
+soccer,축구장,resting,휴식·대기,258.8,4.66,8,26,43.0
+soccer,축구장,walking,도보자,283.45,5.11,9,27,47.1
+soccer,축구장,unknown,판단 불가,3.15,0.06,1,12,0.5
+track,트랙,individual_running,개인 달리기,215.7,3.89,6,13,60.3
+track,트랙,resting,휴식·대기,0.9,0.02,1,1,0.3
+track,트랙,walking,도보자,137.7,2.48,4,9,38.5
+track,트랙,unknown,판단 불가,3.55,0.06,2,16,1.0
+other,기타,individual_running,개인 달리기,4.6,0.08,1,2,1.6
+other,기타,resting,휴식·대기,89.25,1.61,5,22,31.3
+other,기타,walking,도보자,188.5,3.4,6,23,66.0
+other,기타,unknown,판단 불가,3.2,0.06,2,17,1.1
+all,전체,individual_running,개인 달리기,225.5,4.06,7,15,18.1
+all,전체,group_ball,집단 구기 활동,51.3,0.92,4,10,4.1
+all,전체,resting,휴식·대기,348.95,6.29,11,41,28.0
+all,전체,walking,도보자,609.65,10.98,16,51,49.0
+all,전체,unknown,판단 불가,9.9,0.18,2,45,0.8

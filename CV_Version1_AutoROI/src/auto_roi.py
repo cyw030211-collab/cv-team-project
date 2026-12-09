@@ -155,7 +155,6 @@ def main():
     p.add_argument('--zoom-offset',type=float,help='Seconds added to the Zoom timestamp to align it with Wide')
     p.add_argument('--wide-start',type=float,help='Wide reference time in seconds')
     p.add_argument('--zoom-start',type=float,help='Zoom reference time in seconds')
-    p.add_argument('--improved',action='store_true',help='Preserve original ROI and save under output/improved/registration')
     a=p.parse_args()
     if a.wide_start is not None or a.zoom_start is not None:
         if a.wide_start is None or a.zoom_start is None or a.zoom_offset is not None:
@@ -201,9 +200,9 @@ def main():
     if np.linalg.slogdet(H)[0]*depth<0:
         raise ValueError('Field orientation reverses between cameras. Check that near/far and left/right name the same physical sides.')
     confirm(wide,zoom,wr,zr)
-    out=ROOT/'output'/('improved/registration' if a.improved else 'registration'); out.mkdir(parents=True,exist_ok=True)
+    out=ROOT/'output/registration'; out.mkdir(parents=True,exist_ok=True)
     for cam,frame,roi in [('wide',wide,wr),('zoom',zoom,zr)]:
-        path=(out if a.improved else ROOT/'config')/f'{cam}_roi.json'
+        path=out/f'{cam}_roi.json'
         path.write_text(json.dumps(roi,indent=2),encoding='utf-8')
         for suffix,img in [('reference',frame),('roi_preview',draw_regions(frame.copy(),roi))]:
             save_png(out / f'{cam}_{suffix}.png', img)
@@ -215,6 +214,6 @@ def main():
         wide_source=cfg['cameras']['wide']['video'], zoom_source=cfg['cameras']['zoom']['video'],
         coordinate_system='original decoded pixels, ground plane only')
     (out/'registration.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
-    print(f'Saved registration in {out} and ROI definitions in {out if a.improved else ROOT/"config"}')
+    print(f'Saved registration and ROI definitions in {out}')
 
 if __name__=='__main__': main()

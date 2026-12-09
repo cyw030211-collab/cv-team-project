@@ -19,27 +19,20 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def load_camera_roi(camera, cameras, output_root):
-    cfg = cameras[camera]
-    if not cfg.get('roi'):
-        return None
-    video = ROOT/cfg['video']
-    roi_path = ROOT/cfg['roi']
-    wide_path = ROOT/cameras['wide']['roi'] if cameras.get('wide', {}).get('roi') else None
-    reg_dir = ROOT/'output/registration'
-    improved_roi = output_root/'registration'/f'{camera}_roi.json'
-    if output_root == ROOT/'output/improved' and improved_roi.is_file():
-        if improved_roi.stat().st_mtime_ns < video.stat().st_mtime_ns:
-            raise ValueError('ROI is older than the input video. Run python src/auto_roi.py --improved first.')
-        reg_dir, roi_path, wide_path = improved_roi.parent, improved_roi, improved_roi.parent/'wide_roi.json'
+    video = ROOT/cameras[camera]['video']
+    reg_dir = output_root/'registration'
+    roi_path, wide_path = reg_dir/f'{camera}_roi.json', reg_dir/'wide_roi.json'
     if not roi_path.is_file():
         raise FileNotFoundError(f'{roi_path} missing. Run python src/auto_roi.py first.')
+    if roi_path.stat().st_mtime_ns < video.stat().st_mtime_ns:
+        raise ValueError('ROI is older than the input video. Run python src/auto_roi.py first.')
     roi = json.loads(roi_path.read_text(encoding='utf-8'))
     field = dimensions()
     reg_path = reg_dir/'registration.json'
     if not field.get('running_track'):
         roi.pop('track_outer_px', None)
         return roi
-    if not reg_path.is_file() or wide_path is None:
+    if not reg_path.is_file() or not wide_path.is_file():
         return roi
     # Reproject the site outline using the lines stored by earlier AutoROI versions.
     reg = json.loads(reg_path.read_text(encoding='utf-8'))
@@ -56,7 +49,7 @@ def load_camera_roi(camera, cameras, output_root):
 
 
 def process(camera, settings, limit=None, preview=False, output_root=ROOT/'output', start_seconds=0.,
-            overrides=None):
+            overrides=None, use_roi=True):
     cfg = settings['cameras'][camera]
     # Per-camera detector settings (e.g. a larger input for the distant Wide view);
     # explicit command-line values still win.
@@ -64,7 +57,7 @@ def process(camera, settings, limit=None, preview=False, output_root=ROOT/'outpu
     path = ROOT / cfg['video']
     out = output_root / camera
     out.mkdir(parents=True, exist_ok=True)
-    roi = load_camera_roi(camera, settings['cameras'], output_root)
+    roi = load_camera_roi(camera, settings['cameras'], output_root) if use_roi else None
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
         cap.release()
@@ -195,7 +188,6 @@ def main():
     p.add_argument('--preview',action='store_true')
     p.add_argument('--wide-start',type=float,default=0.,help='Start processing Wide at this original video time in seconds')
     p.add_argument('--zoom-start',type=float,default=0.,help='Start processing Zoom at this original video time in seconds')
-    p.add_argument('--improved',action='store_true',help='Write into output/improved')
     p.add_argument('--model')
     p.add_argument('--imgsz',type=int)
     p.add_argument('--conf',type=float)
@@ -222,7 +214,7 @@ def main():
         settings['detect_fps'] = a.detect_fps or None
     settings['tracker']=str(ROOT/settings['tracker'])
     overrides.pop('tracker', None)
-    output_root = ROOT/'output/improved' if a.improved else ROOT/'output'
+    output_root = ROOT/'output'
     for cam in (['wide','zoom'] if a.camera=='both' else [a.camera]):
         process(cam,settings,a.limit,a.preview,output_root,starts[cam],overrides)
 

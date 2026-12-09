@@ -1,0 +1,82 @@
+{
+  "tracks": {
+    "status": {
+      "measured": 23795,
+      "interpolated": 1011,
+      "rejected": 21,
+      "occluded_overlap": 79
+    },
+    "observed_global_ids": 101,
+    "correction_m": {
+      "median": 0.09341068638787246,
+      "p90": 0.2803110493356845,
+      "p95": 0.3939920285493036,
+      "p99": 0.8353389558751803,
+      "max": 8.876527011612309
+    },
+    "raw_consecutive_jumps_m": {
+      "median": 0.07004761861311237,
+      "p90": 0.23418321935276312,
+      "p95": 0.32232463796687166,
+      "p99": 0.6529496024934277,
+      "max": 9.415503171533345
+    },
+    "speeds_over_9_mps": 5,
+    "track_length_rows": {
+      "median": 67.0,
+      "p90": 795.0,
+      "p95": 953.0,
+      "p99": 1110.0,
+      "max": 1110.0
+    },
+    "assigned_global_ids": 177,
+    "cross_camera_links": 8,
+    "local_stitches": 45
+  },
+  "cameras": {
+    "wide": {
+      "raw_local_ids": 167,
+      "field_local_ids": 135,
+      "field_rows": 23841,
+      "team_observations": {
+        "White": 6753,
+        "Unknown": 17088
+      },
+      "rejected": {
+        "outside_track": 3987
+      },
+      "frames_without_detector_boxes": 0,
+      "frames_without_track_ids": 0,
+      "fps": 59.937,
+      "timestamp_fallback_frames": 0
+    },
+    "zoom": {
+      "raw_local_ids": 97,
+      "field_local_ids": 95,
+      "field_rows": 15476,
+      "team_observations": {
+        "White": 5674,
+        "Unknown": 9802
+      },
+      "rejected": {
+        "outside_track": 92
+      },
+      "frames_without_detector_boxes": 0,
+      "frames_without_track_ids": 0,
+      "fps": 59.998,
+      "timestamp_fallback_frames": 0
+    }
+  },
+  "calibration": "direct_field_lines",
+  "overlap_observations": 1248,
+  "camera_selection_duplicates": 236,
+  "sync": {
+    "scale": 1.0,
+    "offset_s": 0.0,
+    "event_residuals_s": [],
+    "verified_by_event": false,
+    "drift_estimated": false,
+    "source": "cli"
+  },
+  "ground_truth_metrics": "Unavailable: no surveyed point/person/detection ground truth"
+}

@@ -1,0 +1,28 @@
+{
+  "zoom_offset_s": 0.0,
+  "sync_events": [],
+  "same_capture": null,
+  "field_tolerance_m": 0.35,
+  "buffer_m": 0.5,
+  "zoom_world_polygon": null,
+  "tracklet_gap_s": 0.45,
+  "tracklet_long_gap_s": 2.0,
+  "track_stitch": {"gap_s": 1.5, "gate_m": 1.0, "gate_m_per_s": 1.2},
+  "association_gate_m": 1.2,
+  "measurement_std_m": {"wide": 0.55, "zoom": 0.35},
+  "activity": {
+    "window_s": 1.5,
+    "min_window_s": 0.5,
+    "gap_s": 0.5,
+    "stop_enter_mps": 0.45,
+    "stop_exit_mps": 0.7,
+    "run_enter_mps": 2.3,
+    "run_exit_mps": 1.9,
+    "play_turn_dps": 45,
+    "play_peak_mps": 2.5,
+    "group_radius_m": 35,
+    "group_min_others": 2,
+    "min_duration_s": 0.6,
+    "zone_window_s": 1.0
+  }
+}

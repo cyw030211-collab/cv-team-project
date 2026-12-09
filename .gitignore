@@ -18,3 +18,11 @@ outputs/
 *.pth
 *.onnx
 .venv-gpu/
+
+*.mp4
+*.MOV
+*.mov
+
+*.mp4
+*.MOV
+*.mov
